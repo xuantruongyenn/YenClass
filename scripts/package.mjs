@@ -1,0 +1,10 @@
+import {spawnSync} from 'node:child_process';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+const archive=path.resolve(process.argv[2]||path.join(root,'outputs/release.tar.gz'));
+const make=spawnSync('mkdir',['-p',path.dirname(archive)],{encoding:'utf8'});
+if(make.status)throw new Error(make.stderr);
+const r=spawnSync('tar',['-czf',archive,'.openai','dist','drizzle'],{cwd:root,encoding:'utf8'});
+if(r.status)throw new Error(r.stderr);
+console.log(archive);

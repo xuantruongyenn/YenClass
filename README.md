@@ -56,3 +56,18 @@ Vào **Lịch dạy → Phụ đạo → Thêm lịch phụ đạo**. Một form
 Khi thêm/sửa lớp, đặt **Ngày bắt đầu lớp**. Ví dụ chọn ngày 18 thì lịch tháng không sinh những ngày trước 18. Với lớp cũ đã sinh nhầm, lưu lại ngày bắt đầu đúng để loại lịch trống; buổi có ghi nhận/phiếu vẫn được giữ để kiểm tra.
 
 Trong **Học sinh** hoặc **Học phí & khoản thu**, bấm tên cháu hoặc hàng của cháu để xem các buổi trong tháng: ngày/giờ, lớp chính/phụ đạo/học bù, nội dung, điểm danh và phí. Có nút chuyển tháng/lọc trạng thái; việc xem chi tiết không tự tạo phiếu hay thay đổi dữ liệu.
+
+## Lớp chính, lớp phụ đạo và giờ từng thứ
+
+**Lớp học** hiển thị cả lớp chính và lịch phụ đạo cố định hàng tuần, với nhãn riêng và danh sách học sinh/đơn giá. Lọc theo lớp phụ đạo trong Học sinh hoặc Lịch dạy để xem đúng các cháu hoặc ca tương ứng. Lịch phụ đạo lẻ tiếp tục nằm trong mục Phụ đạo.
+
+Mỗi thứ học có giờ bắt đầu/kết thúc riêng. Các lớp cũ dùng khung giờ chung vẫn đọc được bình thường. Khi sửa giờ lớp, chỉ cập nhật buổi trống từ hôm nay chưa đổi riêng; giữ buổi đã điểm danh, có nội dung, học bù/phụ đạo hoặc đã lập phiếu. Thêm thứ mới thì bấm **Tạo lịch tháng** để bổ sung buổi. Học ghép theo giờ thực tế của lớp nhận cháu.
+
+## Xóa và khôi phục
+
+Nút **Xóa lớp** nằm trên thẻ lớp hoặc trong form chỉnh sửa. Với học sinh, mở hồ sơ → **Sửa thông tin** → **Xóa học sinh**. App luôn hiển thị xác nhận trước khi lưu.
+
+- Mục chưa có bất kỳ dữ liệu liên quan nào được xóa hẳn.
+- Mục đã có lịch học, điểm danh, liên kết học bù/phụ đạo hoặc phiếu thu chuyển sang **Đã lưu trữ**, có nút **Khôi phục**. Lịch sử và toàn bộ phiếu, thông báo, khoản đã đóng/công nợ được giữ nguyên. Mục Học phí vẫn hiển thị cháu có phiếu hoặc buổi đã học trong tháng.
+- Ngừng tạo lịch mới; hủy các ca trống sau hôm nay phù hợp, ngừng đưa cháu vào danh sách chờ điểm danh tương lai. Các buổi đã đổi riêng hoặc có ghi nhận được giữ để kiểm tra. Lưu trữ lớp chính không tự xóa học sinh hay lớp phụ đạo.
+- Khôi phục mở lại các ca trống tương lai do thao tác lưu trữ đã hủy. Buổi hủy thủ công được giữ nguyên; dùng **Tạo lịch tháng** để bổ sung lịch còn thiếu.

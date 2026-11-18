@@ -555,3 +555,18 @@ td.charge-line-controls .actions { gap: 8px; }
 .student-session-card h4 { font-size: var(--font-section); margin: 10px 0; color: #365b6a; }
 .student-session-card p { margin: 10px 0; overflow-wrap: anywhere; }
 @media (max-width: 600px) { .student-month-toolbar > .month-control { width: 100%; justify-content: space-between; } .student-month-toolbar > .actions { width: 100%; } .student-month-toolbar .btn { flex: 1 1 140px; } .student-session-card { padding: 17px; } }
+
+/* Weekly timetables stay readable and tappable on phones. */
+.weekday-slots{display:grid;gap:10px;margin-top:8px}
+.weekday-slot{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;border:1px solid var(--border,#dce3e6);border-radius:12px}
+.day-choice{display:flex;align-items:center;gap:10px;min-height:44px;font-size:16px;font-weight:600;white-space:nowrap}
+.day-choice input{width:20px;height:20px;flex:none}
+.slot-times{display:flex;gap:12px;min-width:0}
+.slot-times label{display:grid;gap:4px;min-width:0;font-size:14px;color:var(--muted,#64748b)}
+.slot-times input{width:132px;min-height:44px;padding:8px;font-size:16px;border:1px solid var(--border,#dce3e6);border-radius:8px;background:#fff;color:var(--text,#172a32)}
+.slot-times input:disabled{opacity:.45;background:#f3f5f6}
+.schedule-line{display:flex;justify-content:space-between;gap:14px;margin-top:8px;font-size:16px;line-height:1.5}
+.schedule-line strong{text-align:right;font-size:16px}
+.class-card-actions{flex-wrap:wrap;gap:8px}
+.class-fee:has(.schedule-line){display:block}
+@media(max-width:480px){.weekday-slot{align-items:flex-start;flex-direction:column;gap:4px}.slot-times{width:100%}.slot-times label{flex:1}.slot-times input{width:100%;box-sizing:border-box}.schedule-line{flex-wrap:wrap;gap:4px 12px}.toolbar>.tabs{flex-shrink:0}}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyState, demoState, todayVN, generateSessions, rosterForSession, setAttendance, addMakeup, removeMakeup, computeInvoice, createInvoice, invoiceBalance, recordPayment, invoiceChanged, reviseInvoice, updateStudentEnrollment, createSupplementarySession, addSupplementaryStudent, removeSupplementaryStudent, sessionIsSupplementary, sessionLabel, addInvoiceCharge, removeInvoiceCharge, invoiceTotals, validateState, createSupplementaryPlan, stopSupplementaryPlan, saveClass, studentMonthSessions } from '../public/model.js';
+import { emptyState, demoState, todayVN, generateSessions, rosterForSession, setAttendance, addMakeup, removeMakeup, computeInvoice, createInvoice, invoiceBalance, recordPayment, invoiceChanged, reviseInvoice, updateStudentEnrollment, createSupplementarySession, addSupplementaryStudent, removeSupplementaryStudent, sessionIsSupplementary, sessionLabel, addInvoiceCharge, removeInvoiceCharge, invoiceTotals, validateState, createSupplementaryPlan, stopSupplementaryPlan, saveClass, studentMonthSessions, deletionInfo, deleteEntity, restoreEntity } from '../public/model.js';
 
 function fixture() {
   const state = emptyState();
@@ -399,4 +399,74 @@ test('monthly pupil history contains actual main, makeup and named tutoring atte
 test('named one-off class joins retain their distinct title in pupil history and invoices',()=>{
  const s=fixture(),target=find(s,'b','2026-11-06');addSupplementaryStudent(s,target.id,'an',80000,'Phụ đạo riêng An ghép B');setAttendance(s,target.id,'an','present');
  assert.equal(studentMonthSessions(s,'an','2026-11').find(x=>x.sessionId===target.id).title,'Phụ đạo riêng An ghép B');assert.match(computeInvoice(s,'an','2026-11').lines[0].label,/Phụ đạo riêng An ghép B/);validateState(s);
+});
+
+test('per-day class times generate correctly and old shared-time records stay compatible',()=>{
+ const s=emptyState();
+ const result=saveClass(s,null,{name:'K1',startDate:'2026-11-18',days:[1,5],slots:[{day:1,start:'17:00',end:'19:00'},{day:5,start:'18:00',end:'20:00'}],rate:100000});
+ generateSessions(s,'2026-11');
+ assert.deepEqual(s.sessions.map(x=>[x.date,x.start,x.end]),[['2026-11-20','18:00','20:00'],['2026-11-23','17:00','19:00'],['2026-11-27','18:00','20:00'],['2026-11-30','17:00','19:00']]);
+ assert.equal(result.class.start,'17:00');validateState(s);
+ assert.throws(()=>validateState({...s,classes:[{...s.classes[0],slots:[{day:1,start:'20:00',end:'19:00'}]}]}),/giờ|thứ/);
+ assert.equal(fixture().classes[0].slots,undefined);validateState(fixture());
+});
+test('weekly private schedules support distinct daily times and joins follow the host timetable',()=>{
+ const s=fixture();
+ saveClass(s,'b',{...s.classes[1],startDate:'2026-11-01',slots:[{day:1,start:'17:00',end:'19:00'},{day:5,start:'18:00',end:'20:00'}]},'2026-11-01');
+ const privatePlan=createSupplementaryPlan(s,{title:'Phụ đạo An',mode:'private',classId:'a',days:[6,7],slots:[{day:6,start:'14:00',end:'15:00'},{day:7,start:'15:00',end:'16:00'}],startDate:'2026-11-18',participants:[{studentId:'an',rate:180000}]});
+ const join=createSupplementaryPlan(s,{title:'Học ghép An',mode:'join',classId:'b',days:[1,5],startDate:'2026-11-18',participants:[{studentId:'an',rate:90000}]});
+ generateSessions(s,'2026-11');
+ assert.equal(s.sessions.find(x=>x.planId===privatePlan.id&&x.date==='2026-11-21').start,'14:00');
+ assert.equal(s.sessions.find(x=>x.planId===privatePlan.id&&x.date==='2026-11-22').start,'15:00');
+ assert.equal(s.sessions.find(x=>x.date==='2026-11-23'&&x.classId==='b').start,'17:00');
+ assert.ok(s.sessions.find(x=>x.date==='2026-11-23'&&x.classId==='b').extras.some(x=>x.planId===join.id));
+ const count=s.sessions.length;generateSessions(s,'2026-11');assert.equal(s.sessions.length,count);validateState(s);
+ assert.throws(()=>createSupplementaryPlan(s,{title:'Trùng thứ sáu',mode:'private',classId:'a',days:[5],start:'19:00',end:'20:30',startDate:'2026-11-18',participants:[{studentId:'an',rate:1}]}),/Trùng/);
+});
+test('editing a timetable only updates future untouched slots and preserves rescheduled and billed sessions',()=>{
+ const s=fixture();const past=find(s,'b','2026-11-02'),changed=find(s,'b','2026-11-20'),marked=find(s,'b','2026-11-23');
+ changed.start='19:00';changed.end='21:00';setAttendance(s,marked.id,'binh','present');createInvoice(s,'binh','2026-11');
+ const result=saveClass(s,'b',{...s.classes[1],startDate:'2026-11-01',slots:[{day:1,start:'16:00',end:'18:00'},{day:5,start:'17:00',end:'19:00'}]},'2026-11-18');
+ assert.equal(result.updated,2);assert.equal(past.start,'18:00');assert.equal(changed.start,'19:00');assert.equal(marked.start,'18:00');assert.equal(find(s,'b','2026-11-27').start,'17:00');assert.equal(find(s,'b','2026-11-30').start,'16:00');validateState(s);
+});
+
+test('unused records delete completely while referenced records archive without dangling links',()=>{
+ const s=emptyState();s.classes.push({id:'unused',name:'Lớp nháp',days:[1],start:'08:00',end:'09:00',rate:1});
+ assert.equal(deletionInfo(s,'class','unused').mode,'delete');deleteEntity(s,'class','unused','2026-11-18');assert.equal(s.classes.length,0);validateState(s);
+ const f=fixture();f.students.push({id:'draft',name:'Cháu mới',classId:'a',joinedAt:'2026-12-01',active:true});
+ assert.equal(deleteEntity(f,'student','draft','2026-11-18').mode,'delete');assert.ok(!f.students.some(x=>x.id==='draft'));
+ const plan=createSupplementaryPlan(f,{title:'Lịch nháp',mode:'private',classId:'a',days:[7],start:'14:00',end:'15:00',startDate:'2026-12-01',participants:[{studentId:'an',rate:1}]});
+ assert.equal(deleteEntity(f,'plan',plan.id,'2026-11-18').mode,'delete');validateState(f);
+});
+test('archiving and restoring a pupil keeps attendance, fees, notification and payments intact',()=>{
+ const s=fixture(),past=find(s,'a','2026-11-03');setAttendance(s,past.id,'an','present');
+ const i=createInvoice(s,'an','2026-11');i.notifiedAt='2026-11-18T01:00:00Z';recordPayment(i,50000,'2026-11-18');
+ const before=structuredClone(i),snapshot=structuredClone(past.attendance.an);
+ assert.equal(deleteEntity(s,'student','an','2026-11-18').mode,'archive');
+ assert.deepEqual(i,before);assert.deepEqual(past.attendance.an,snapshot);assert.equal(invoiceBalance(i),70000);
+ assert.ok(rosterForSession(s,past).some(x=>x.id==='an'));
+ assert.ok(!rosterForSession(s,find(s,'a','2026-11-19')).some(x=>x.id==='an'));
+ assert.equal(computeInvoice(s,'an','2026-11').total,120000);validateState(s);
+ restoreEntity(s,'student','an','2026-11-18');assert.equal(s.students[0].active,true);assert.equal(s.students[0].endedAt,undefined);assert.ok(rosterForSession(s,find(s,'a','2026-11-19')).some(x=>x.id==='an'));assert.deepEqual(i,before);validateState(s);
+});
+test('class archival cancels empty future slots, retains exceptions and does not revive manual cancellations',()=>{
+ const s=fixture(),changed=find(s,'a','2026-11-19'),manual=find(s,'a','2026-11-24'),empty=find(s,'a','2026-11-26');
+ changed.start='16:00';changed.end='17:00';manual.status='cancelled';
+ const before=s.sessions.length;deleteEntity(s,'class','a','2026-11-18');
+ assert.equal(changed.status,'scheduled');assert.equal(empty.status,'cancelled');assert.equal(empty.archivedCancelBy,'class:a');assert.equal(manual.archivedCancelBy,undefined);
+ generateSessions(s,'2026-12');assert.equal(s.sessions.filter(x=>x.classId==='a').length,before-s.sessions.filter(x=>x.classId==='b'&&x.date.startsWith('2026-11')).length);
+ restoreEntity(s,'class','a','2026-11-18');assert.equal(empty.status,'scheduled');assert.equal(manual.status,'cancelled');assert.equal(changed.start,'16:00');validateState(s);
+});
+test('archiving recurring joins hides pending future extras and keeps host pupils and historical tuition',()=>{
+ const s=fixture(),p=createSupplementaryPlan(s,{title:'An ghép',mode:'join',classId:'b',days:[5],startDate:'2026-11-01',participants:[{studentId:'an',rate:90000}]});generateSessions(s,'2026-11');
+ const past=find(s,'b','2026-11-06'),future=find(s,'b','2026-11-20');setAttendance(s,past.id,'an','present');const invoice=createInvoice(s,'an','2026-11'),before=structuredClone(invoice);
+ deleteEntity(s,'plan',p.id,'2026-11-18');assert.ok(!rosterForSession(s,future).some(x=>x.id==='an'));assert.ok(rosterForSession(s,future).some(x=>x.id==='binh'));assert.equal(future.status,'scheduled');assert.deepEqual(invoice,before);assert.equal(computeInvoice(s,'an','2026-11').total,90000);
+ generateSessions(s,'2026-12');assert.ok(!s.sessions.some(x=>x.date.startsWith('2026-12')&&(x.extras||[]).some(e=>e.planId===p.id)));
+ restoreEntity(s,'plan',p.id,'2026-11-18');assert.ok(rosterForSession(s,future).some(x=>x.id==='an'));validateState(s);
+});
+test('overlapping pupil and private-plan archives only reopen when both are restored',()=>{
+ const s=fixture(),p=createSupplementaryPlan(s,{title:'An riêng',mode:'private',classId:'a',days:[7],start:'14:00',end:'15:00',startDate:'2026-11-18',participants:[{studentId:'an',rate:200000}]});generateSessions(s,'2026-11');const future=s.sessions.find(x=>x.planId===p.id);
+ deleteEntity(s,'student','an','2026-11-18');assert.equal(future.status,'cancelled');
+ deleteEntity(s,'plan',p.id,'2026-11-18');restoreEntity(s,'student','an','2026-11-18');assert.equal(future.status,'cancelled');
+ restoreEntity(s,'plan',p.id,'2026-11-18');assert.equal(future.status,'scheduled');assert.ok(rosterForSession(s,future).some(x=>x.id==='an'));validateState(s);
 });

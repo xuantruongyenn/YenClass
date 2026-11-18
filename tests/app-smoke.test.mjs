@@ -229,3 +229,33 @@ test('switching unified types preserves the entered name and selected pupil rate
  const form=node();env.elements.set('#tutoring-form',form);form.fields={cadence:'once',mode:'private',title:'Phụ đạo An cuối tuần',classId:'class_a',date:'2026-11-22',start:'14:00',end:'15:00',studentIds:['pupil_a'],rate_pupil_a:'85000'};
  await env.change('tutoring-cadence','weekly');assert.match(panelHTML(env),/value="Phụ đạo An cuối tuần"/);assert.match(panelHTML(env),/value="85000"/);assert.match(panelHTML(env),/value="pupil_a" checked/);
 });
+
+test('class form saves distinct weekday times and weekly supplementary classes appear in class and pupil filters',async()=>{
+ const env=await boot(model.emptyState());
+ env.app.classForm();assert.match(panelHTML(env),/Thứ học &amp; giờ học từng buổi/);assert.match(panelHTML(env),/name="start_1"/);
+ await env.submit('class-form',{name:'K1',subject:'Toán',startDate:'2026-11-18',days:['1','5'],start_1:'17:00',end_1:'19:00',start_5:'18:00',end_5:'20:00',rate:'100000',color:'#087e8b'});
+ let s=env.app.getState(),c=s.classes[0];assert.equal(s.sessions.find(x=>x.date==='2026-11-20').start,'18:00');assert.equal(s.sessions.find(x=>x.date==='2026-11-23').start,'17:00');
+ await env.submit('student-form',{name:'An',classId:c.id,joinedAt:'2026-11-18',rate:'100000'});const pupil=env.app.getState().students[0];
+ await env.submit('tutoring-form',{cadence:'weekly',mode:'private',classId:c.id,title:'Chủ nhật của An',days:['6','7'],start_6:'14:00',end_6:'15:00',start_7:'15:00',end_7:'16:00',startDate:'2026-11-18',studentIds:[pupil.id],['rate_'+pupil.id]:'180000'});
+ s=env.app.getState();assert.equal(s.supplementaryPlans.length,1);const plan=s.supplementaryPlans[0];assert.equal(plan.slots[1].start,'15:00');
+ env.app.go('classes');assert.match(appHTML(env),/Lớp chính/);assert.match(appHTML(env),/Lớp phụ đạo/);assert.match(appHTML(env),/Chủ nhật của An/);assert.match(appHTML(env),/Thứ 2<\/span><strong>17:00–19:00/);assert.match(appHTML(env),/Thứ 6<\/span><strong>18:00–20:00/);
+ await env.click({action:'class-students',id:'plan:'+plan.id});assert.match(appHTML(env).split('<tbody>')[1].split('</tbody>')[0],/>An</);assert.match(appHTML(env),/value="plan:/);
+ env.app.go('calendar');await env.change('class-filter','plan:'+plan.id);
+ for(const x of s.sessions){const has=appHTML(env).includes('data-id="'+x.id+'"');assert.equal(has,x.planId===plan.id,'only the selected supplementary class appears in calendar');}
+});
+test('weekday checkboxes enable and require exactly their paired time fields',async()=>{
+ const env=await boot();const inputs=[{disabled:true,required:false},{disabled:true,required:false}];const target={dataset:{scheduleDay:'1'},checked:true,closest:()=>({querySelectorAll:()=>inputs})};
+ await env.listeners.get('change')({target});assert.ok(inputs.every(x=>!x.disabled&&x.required));target.checked=false;await env.listeners.get('change')({target});assert.ok(inputs.every(x=>x.disabled&&!x.required));
+});
+test('delete confirmations archive referenced classes and pupils, expose restore, and preserve unpaid invoices',async()=>{
+ const state=tutoringFixture();const lesson=state.sessions.find(x=>x.classId==='class_a'&&x.date==='2026-11-03');model.setAttendance(state,lesson.id,'pupil_a','present');const invoice=model.createInvoice(state,'pupil_a','2026-11');invoice.notifiedAt='2026-11-18T01:00:00Z';model.recordPayment(invoice,20000,'2026-11-18');
+ const env=await boot(state),before=JSON.stringify(invoice);
+ await env.click({action:'entity-delete',kind:'student',id:'pupil_a'});assert.match(panelHTML(env),/Lưu trữ để giữ lịch sử/);assert.match(panelHTML(env),/công nợ/);assert.equal(env.app.getState().students[0].archivedAt,undefined);
+ await env.click({action:'confirm-custom'});let s=env.app.getState();assert.ok(s.students[0].archivedAt);assert.equal(JSON.stringify(s.invoices[0]),before);
+ env.app.go('students');let body=appHTML(env).split('<tbody>')[1].split('</tbody>')[0];assert.doesNotMatch(body,/Cháu An/);
+ await env.click({action:'archive-tab',kind:'students',value:'archived'});assert.match(appHTML(env),/Cháu An/);
+ env.app.studentForm('pupil_a');assert.match(panelHTML(env),/Khôi phục học sinh/);await env.click({action:'entity-restore',kind:'student',id:'pupil_a'});assert.equal(env.app.getState().students[0].archivedAt,undefined);
+ await env.click({action:'entity-delete',kind:'class',id:'class_a'});await env.click({action:'confirm-custom'});
+ env.app.go('classes');assert.doesNotMatch(appHTML(env),/<h2>Lớp A<\/h2>/);await env.click({action:'archive-tab',kind:'classes',value:'archived'});assert.match(appHTML(env),/<h2>Lớp A<\/h2>/);assert.match(appHTML(env),/Khôi phục/);
+ env.app.go('tuition');assert.match(appHTML(env),/Cháu An/);assert.match(appHTML(env),/Đã thông báo/);assert.equal(model.invoiceBalance(env.app.getState().invoices[0]),80000);assert.equal(JSON.stringify(env.app.getState().invoices[0]),before);
+});

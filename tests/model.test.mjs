@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyState, demoState, todayVN, generateSessions, rosterForSession, setAttendance, addMakeup, removeMakeup, computeInvoice, createInvoice, invoiceBalance, recordPayment, invoiceChanged, reviseInvoice, updateStudentEnrollment, createSupplementarySession, addSupplementaryStudent, removeSupplementaryStudent, sessionIsSupplementary, sessionLabel, addInvoiceCharge, removeInvoiceCharge, invoiceTotals, validateState } from '../public/model.js';
+import { emptyState, demoState, todayVN, generateSessions, rosterForSession, setAttendance, addMakeup, removeMakeup, computeInvoice, createInvoice, invoiceBalance, recordPayment, invoiceChanged, reviseInvoice, updateStudentEnrollment, createSupplementarySession, addSupplementaryStudent, removeSupplementaryStudent, sessionIsSupplementary, sessionLabel, addInvoiceCharge, removeInvoiceCharge, invoiceTotals, validateState, createSupplementaryPlan, stopSupplementaryPlan } from '../public/model.js';
 
 function fixture() {
   const state = emptyState();
@@ -296,4 +296,83 @@ test('overflowing monthly charge does not create or mutate an invoice', () => {
   const state=fixture(); setAttendance(state,find(state,'a','2026-11-03').id,'an','present');
   assert.throws(()=>addInvoiceCharge(state,'an','2026-11',{label:'Quá lớn',amount:Number.MAX_SAFE_INTEGER}),/vượt giới hạn/);
   assert.equal(state.invoices.length,0);
+});
+
+const weeklyOptions=(overrides={})=>({mode:'private',classId:'a',title:'Phụ đạo An Chủ nhật',days:[7],start:'14:00',end:'15:30',startDate:'2026-11-18',participants:[{studentId:'an',rate:90000}],...overrides});
+test('weekly Sunday plan creates only remaining Sundays and future months for the selected pupil',()=>{
+ const s=fixture(),p=createSupplementaryPlan(s,weeklyOptions());
+ generateSessions(s,'2026-11');
+ let xs=s.sessions.filter(x=>x.planId===p.id);
+ assert.deepEqual(xs.map(x=>x.date),['2026-11-22','2026-11-29']);
+ assert.deepEqual(rosterForSession(s,xs[0]).map(x=>x.id),['an']);
+ assert.equal(s.students.find(x=>x.id==='an').classId,'a');
+ assert.equal(computeInvoice(s,'an','2026-11').total,0);
+ setAttendance(s,xs[0].id,'an','present');assert.equal(computeInvoice(s,'an','2026-11').total,90000);
+ generateSessions(s,'2026-12');assert.equal(s.sessions.filter(x=>x.planId===p.id&&x.date.startsWith('2026-12')).length,4);
+ validateState(s);
+});
+test('weekly regeneration preserves moved and cancelled occurrences without creating duplicates',()=>{
+ const s=fixture(),p=createSupplementaryPlan(s,weeklyOptions());generateSessions(s,'2026-11');
+ const xs=s.sessions.filter(x=>x.planId===p.id);xs[0].date='2026-12-01';xs[1].status='cancelled';
+ generateSessions(s,'2026-11');generateSessions(s,'2026-12');generateSessions(s,'2026-11');
+ assert.equal(s.sessions.filter(x=>x.planId===p.id&&x.originalDate==='2026-11-22').length,1);
+ assert.equal(s.sessions.find(x=>x.id===xs[0].id).date,'2026-12-01');
+ assert.equal(s.sessions.find(x=>x.id===xs[1].id).status,'cancelled');validateState(s);
+});
+test('weekly plans honor end dates and stopped student enrollment',()=>{
+ const s=fixture(),p=createSupplementaryPlan(s,weeklyOptions({startDate:'2026-11-01',endDate:'2026-11-22'}));
+ updateStudentEnrollment(s,'an',{active:false},'2026-11-15');generateSessions(s,'2026-11');
+ assert.deepEqual(s.sessions.filter(x=>x.planId===p.id).map(x=>x.date),['2026-11-01','2026-11-08','2026-11-15']);
+ generateSessions(s,'2026-12');assert.equal(s.sessions.filter(x=>x.planId===p.id&&x.date.startsWith('2026-12')).length,0);validateState(s);
+});
+test('weekly fixed class join follows host reschedules and charges its own rate exactly once',()=>{
+ const s=fixture(),p=createSupplementaryPlan(s,weeklyOptions({mode:'join',classId:'b',days:[5],endDate:'2026-11-30'}));
+ const host=find(s,'b','2026-11-20');host.date='2026-11-21';generateSessions(s,'2026-11');generateSessions(s,'2026-11');
+ assert.equal(host.extras.filter(x=>x.studentId==='an').length,1);assert.equal(host.extras[0].planId,p.id);
+ assert.deepEqual(rosterForSession(s,host).map(x=>x.id).sort(),['an','binh']);
+ setAttendance(s,host.id,'an','present');assert.equal(computeInvoice(s,'an','2026-11').total,90000);validateState(s);
+});
+test('removing one fixed join occurrence is remembered when generating again',()=>{
+ const s=fixture(),p=createSupplementaryPlan(s,weeklyOptions({mode:'join',classId:'b',days:[5]}));generateSessions(s,'2026-11');
+ const target=find(s,'b','2026-11-20');removeSupplementaryStudent(s,target.id,'an');generateSessions(s,'2026-11');
+ assert.equal(target.extras.some(x=>x.studentId==='an'),false);assert.equal(find(s,'b','2026-11-27').extras[0].planId,p.id);validateState(s);
+});
+test('stopping weekly private plans cancels only untouched upcoming dates and retains past billing',()=>{
+ const s=fixture(),p=createSupplementaryPlan(s,weeklyOptions({startDate:'2026-11-01'}));generateSessions(s,'2026-11');
+ const first=s.sessions.find(x=>x.planId===p.id);setAttendance(s,first.id,'an','present');first.status='completed';createInvoice(s,'an','2026-11');
+ const moved=s.sessions.find(x=>x.planId===p.id&&x.originalDate==='2026-11-22');moved.date='2026-11-23';
+ stopSupplementaryPlan(s,p.id,'2026-11-18');generateSessions(s,'2026-11');generateSessions(s,'2026-12');
+ assert.equal(s.sessions.find(x=>x.id===first.id).status,'completed');assert.equal(computeInvoice(s,'an','2026-11').total,90000);
+ assert.equal(moved.status,'scheduled');assert.equal(s.sessions.find(x=>x.planId===p.id&&x.originalDate==='2026-11-29').status,'cancelled');
+ assert.equal(s.sessions.some(x=>x.planId===p.id&&x.date.startsWith('2026-12')),false);validateState(s);
+});
+test('stopping fixed joins removes pending future participants without touching regular pupils or paid records',()=>{
+ const s=fixture(),p=createSupplementaryPlan(s,weeklyOptions({mode:'join',classId:'b',days:[5]}));generateSessions(s,'2026-11');
+ const attended=find(s,'b','2026-11-20');setAttendance(s,attended.id,'an','present');createInvoice(s,'an','2026-11');
+ stopSupplementaryPlan(s,p.id,'2026-11-18');generateSessions(s,'2026-11');
+ assert.equal(attended.attendance.an.status,'present');assert.equal(find(s,'b','2026-11-27').extras.some(x=>x.studentId==='an'),false);
+ assert.ok(find(s,'b','2026-11-27').attendance.binh);assert.equal(s.invoices[0].total,90000);validateState(s);
+});
+test('invalid weekly data rejects safely and old backups without plans remain valid',()=>{
+ const s=fixture();delete s.supplementaryPlans;validateState(s);
+ assert.throws(()=>createSupplementaryPlan(s,weeklyOptions({days:[]})));
+ assert.throws(()=>createSupplementaryPlan(s,weeklyOptions({endDate:'2026-11-01'})));
+ assert.throws(()=>createSupplementaryPlan(s,weeklyOptions({mode:'join',classId:'a',days:[2]})));
+ assert.throws(()=>createSupplementaryPlan(s,weeklyOptions({days:[2],start:'18:00',end:'19:00'})),/Trùng/);
+ assert.equal(s.supplementaryPlans,undefined);
+ const p=createSupplementaryPlan(s,weeklyOptions());generateSessions(s,'2026-11');
+ const clone=structuredClone(s.sessions.find(x=>x.planId===p.id));clone.id='duplicate-plan-date';s.sessions.push(clone);assert.throws(()=>validateState(s),/bị trùng/);
+});
+
+test('moved weekly occurrence occupying a future month slot is not generated twice on that actual day',()=>{
+ const s=fixture(),p=createSupplementaryPlan(s,weeklyOptions());generateSessions(s,'2026-11');
+ const moved=s.sessions.find(x=>x.planId===p.id&&x.originalDate==='2026-11-22');moved.date='2026-12-06';
+ generateSessions(s,'2026-12');generateSessions(s,'2026-12');
+ assert.equal(s.sessions.filter(x=>x.planId===p.id&&x.date==='2026-12-06'&&x.status!=='cancelled').length,1);
+ setAttendance(s,moved.id,'an','present');assert.equal(computeInvoice(s,'an','2026-12').total,90000);validateState(s);
+});
+test('duplicate fixed joins for the same pupil and weekday reject without adding another plan',()=>{
+ const s=fixture();createSupplementaryPlan(s,weeklyOptions({mode:'join',classId:'b',days:[5]}));
+ assert.throws(()=>createSupplementaryPlan(s,weeklyOptions({mode:'join',classId:'b',days:[5],title:'Duplicate'})),/trùng/);
+ assert.equal(s.supplementaryPlans.length,1);validateState(s);
 });

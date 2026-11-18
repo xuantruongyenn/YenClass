@@ -42,3 +42,9 @@ node scripts/package.mjs
 Trong môi trường Sites managed, dùng `sites-preview start /workspace/sites/lop-nho`. Bộ điều hợp phát triển dùng SQLite ở `.sites-runtime/preview.sqlite`, tách biệt dữ liệu thật. Tài khoản giả chỉ tồn tại ở bộ điều hợp này.
 
 `worker/index.js` là mã máy chủ; `scripts/build.mjs` đóng gói các tài nguyên trong `public/` thành một Worker tại `dist/server/index.js`. Schema D1 đặt trong `drizzle/`; không tạo bảng trong lúc xử lý yêu cầu. `.openai/hosting.json` giữ nguyên danh tính Site và khai báo binding D1 `DB`. Triển khai bằng quy trình Sites, giữ đúng bản nguồn và bản đóng gói tương ứng.
+
+## Phụ đạo cố định hàng tuần
+
+Vào **Lịch dạy → Phụ đạo cố định → Tạo lịch hàng tuần**. Chọn học riêng/nhóm nhỏ hoặc học ghép vào lớp khác, thứ học, giờ, ngày áp dụng và các cháu cùng đơn giá mỗi buổi. Ví dụ: cháu học lớp K1 và phụ đạo riêng Chủ nhật 14:00–15:30. Lớp chính của cháu được giữ nguyên.
+
+App tạo ngay các buổi của tháng bắt đầu. Sang tháng mới, bấm **Tạo lịch tháng** để sinh cả lịch lớp và các lịch phụ đạo đã lưu. Tạo lại không làm trùng buổi đã đổi lịch hay đã hủy. Có thể ngừng một lịch từ ngày chọn; buổi đã học/đã đổi riêng và các khoản đã thu được giữ để kiểm tra. Muốn đổi lịch lâu dài, ngừng lịch cũ từ ngày áp dụng rồi tạo lịch mới. **Buổi phụ đạo lẻ** vẫn dành cho ca phát sinh một lần.

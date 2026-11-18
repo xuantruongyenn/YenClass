@@ -186,3 +186,18 @@ test('named monthly charge updates a paid invoice and creates a charge-only invo
   assert.match(panelHTML(env),/TỔNG CẦN ĐÓNG/);
   model.validateState(state);
 });
+
+
+test('weekly plan form saves Sunday recurrence, repeats next month and never duplicates moved lessons',async()=>{
+ const env=await boot(tutoringFixture());await env.click({action:'weekly-plans'});assert.match(panelHTML(env),/hàng tuần/);
+ await env.click({action:'weekly-new'});assert.match(panelHTML(env),/Chủ nhật/);
+ await env.submit('weekly-plan-form',{mode:'private',classId:'class_a',title:'Phụ đạo A Chủ nhật',days:['7'],start:'14:00',end:'15:00',startDate:'2026-11-18',endDate:'',studentIds:['pupil_a'],rate_pupil_a:'90000'});
+ let state=env.app.getState();assert.equal(state.supplementaryPlans.length,1);const planId=state.supplementaryPlans[0].id;
+ assert.equal(state.sessions.filter(x=>x.planId===planId).length,2);assert.equal(state.students.find(x=>x.id==='pupil_a').classId,'class_a');
+ await env.click({action:'generate-month'});assert.equal(env.app.getState().sessions.filter(x=>x.planId===planId).length,2);
+ env.app.setMonth('2026-12');await env.click({action:'generate-month'});state=env.app.getState();assert.equal(state.sessions.filter(x=>x.planId===planId&&x.date.startsWith('2026-12')).length,4);
+ env.app.go('students');assert.match(appHTML(env),/Phụ đạo: Chủ nhật 14:00/);
+ await env.click({action:'weekly-stop',id:planId});assert.match(panelHTML(env),/Ngừng từ ngày/);
+ await env.submit('weekly-stop-form',{stopDate:'2026-12-01'},{id:planId});state=env.app.getState();assert.ok(state.sessions.filter(x=>x.planId===planId&&x.date.startsWith('2026-12')).every(x=>x.status==='cancelled'));
+ model.validateState(state);
+});

@@ -529,3 +529,14 @@ td.charge-line-controls .actions { gap: 8px; }
   .table-wrap { overflow: visible; }
   .page-head { margin-top: 0; }
 }
+
+/* Weekly supplementary schedules */
+.weekly-plan-list { display: grid; gap: 18px; margin: 22px 0; }
+.weekly-plan-card { border: 1px solid var(--line); border-radius: 10px; padding: 22px; background: #fbfdfc; }
+.weekly-plan-card h3 { margin: 0; font-size: var(--font-section); }
+.weekly-plan-card p { margin-bottom: 12px; overflow-wrap: anywhere; }
+.weekly-plan-card ul { list-style: none; padding: 0; margin: 16px 0; }
+.weekly-plan-card li { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px 18px; padding: 9px 0; border-top: 1px solid var(--line); }
+.weekly-plan-card li strong { font-size: var(--font-label); white-space: nowrap; }
+.student-weekly-note { display: block; color: #426f68; font-size: var(--font-meta); margin-top: 5px; white-space: normal; min-width: 180px; }
+@media (max-width: 600px) { .weekly-plan-card { padding: 18px; } .weekly-plan-card .btn { width: 100%; } }

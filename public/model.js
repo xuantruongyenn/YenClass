@@ -23,7 +23,7 @@ export function todayVN(now = new Date()) {
 }
 export function monthOf(date = todayVN()) { return date.slice(0, 7); }
 export function emptyState() {
-  return { version: 1, classes: [], students: [], sessions: [], invoices: [], settings: { name: 'Lớp cô Yến', teacherName: 'Cô Yến', currency: 'VND', timezone: TIME_ZONE, billingMode: 'attendance' } };
+  return { version: 1, classes: [], students: [], sessions: [], invoices: [], supplementaryPlans: [], settings: { name: 'Lớp cô Yến', teacherName: 'Cô Yến', currency: 'VND', timezone: TIME_ZONE, billingMode: 'attendance' } };
 }
 export function sessionIsSupplementary(session) { return session?.kind === 'supplementary'; }
 export function sessionLabel(state, sessionOrId) {
@@ -92,6 +92,7 @@ export function generateSessions(state, month) {
       added.push(session);
     }
   }
+  added.push(...generateSupplementaryPlans(state, month));
   state.sessions.sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
   return added;
 }
@@ -166,6 +167,8 @@ export function removeSupplementaryStudent(state, targetSessionId, studentId) {
   if (!target?.extras?.some(extra => extra.studentId === studentId)) fail('Không tìm thấy học sinh bổ trợ trong buổi học.');
   if (target.attendance?.[studentId]?.status === 'present') fail('Cháu đã được điểm danh có mặt. Hãy sửa điểm danh trước khi bỏ khỏi buổi bổ trợ.');
   if (sourceMakeups(state, target.id, studentId).length || (target.makeups || []).some(m => m.studentId === studentId)) fail('Học sinh đang liên kết với lịch học bù. Hãy xử lý lịch bù trước khi bỏ khỏi buổi.');
+  const recurring=target.extras.find(extra=>extra.studentId===studentId)?.planId;
+  if(recurring){target.skippedPlanParticipants ||= [];if(!target.skippedPlanParticipants.some(x=>x.planId===recurring&&x.studentId===studentId))target.skippedPlanParticipants.push({planId:recurring,studentId});}
   target.extras = target.extras.filter(extra => extra.studentId !== studentId);
   delete target.attendance[studentId];
 }
@@ -187,6 +190,94 @@ export function createSupplementarySession(state, options) {
   state.sessions.sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
   return session;
 }
+/** Weekly supplementary schedules are optional so existing saved classroom data remains valid. */
+function validSupplementaryPlan(state, plan) {
+  if (!plan || typeof plan.id !== 'string' || !plan.id || plan.id.length > 150) fail('Mã lịch phụ đạo không hợp lệ.');
+  const cls = state.classes.find(c => c.id === plan.classId);
+  if (!cls || !['private','join'].includes(plan.mode)) fail('Lớp hoặc hình thức phụ đạo cố định không hợp lệ.');
+  if (typeof plan.title !== 'string' || !plan.title.trim() || plan.title.length > 200) fail('Nhập tên lịch phụ đạo cố định.');
+  if (!Array.isArray(plan.days) || !plan.days.length || new Set(plan.days).size !== plan.days.length || plan.days.some(d => !Number.isInteger(d) || d < 1 || d > 7)) fail('Chọn ít nhất một thứ học hợp lệ.');
+  if (!TIME.test(plan.start) || !TIME.test(plan.end) || plan.start >= plan.end) fail('Giờ phụ đạo không hợp lệ.');
+  if (!isDate(plan.startDate) || (plan.endDate != null && (!isDate(plan.endDate) || plan.endDate < plan.startDate))) fail('Ngày bắt đầu hoặc kết thúc lịch phụ đạo không hợp lệ.');
+  if (plan.active != null && typeof plan.active !== 'boolean') fail('Trạng thái lịch phụ đạo không hợp lệ.');
+  if (!Array.isArray(plan.participants) || !plan.participants.length) fail('Chọn ít nhất một cháu cho lịch phụ đạo.');
+  const ids = new Set();
+  for (const p of plan.participants) {
+    const student = getStudent(state,p?.studentId);
+    if (!student || ids.has(p.studentId) || !isMoney(p.rate)) fail('Học sinh hoặc đơn giá lịch phụ đạo không hợp lệ hay bị trùng.');
+    if (plan.mode === 'join' && student.classId === plan.classId) fail('Học ghép cố định phải chọn cháu thuộc lớp khác.');
+    ids.add(p.studentId);
+  }
+  return true;
+}
+function weeklyOverlap(a,b) {
+  return a.days.some(d=>b.days.includes(d)) && a.start < b.end && a.end > b.start &&
+    (a.startDate || '0000-01-01') <= (b.endDate || '9999-12-31') && (b.startDate || '0000-01-01') <= (a.endDate || '9999-12-31');
+}
+export function createSupplementaryPlan(state, options) {
+  const cls = state.classes.find(c=>c.id===options?.classId);
+  const plan = {id:uid('lichpd'),mode:options?.mode || 'private',classId:options?.classId,title:typeof options?.title==='string'?options.title.trim():'',days:[...(options?.days || [])],start:options?.mode==='join'?cls?.start:options?.start,end:options?.mode==='join'?cls?.end:options?.end,startDate:options?.startDate,endDate:options?.endDate || null,active:true,participants:(options?.participants || []).map(p=>({studentId:p.studentId,rate:p.rate==null?effectiveRate(state,p.studentId):p.rate}))};
+  validSupplementaryPlan(state,plan);
+  if (plan.mode==='join' && plan.days.some(d=>!cls.days.includes(d))) fail('Chọn thứ mà lớp học ghép có lịch học.');
+  if(plan.mode==='join'&&(state.supplementaryPlans || []).some(p=>p.active!==false&&p.mode==='join'&&p.classId===plan.classId&&p.days.some(d=>plan.days.includes(d))&&p.startDate<=(plan.endDate||'9999-12-31')&&plan.startDate<=(p.endDate||'9999-12-31')&&p.participants.some(x=>plan.participants.some(y=>x.studentId===y.studentId))))fail('Cháu đã có lịch học ghép cố định trùng thứ và thời gian áp dụng.');
+  if (plan.mode==='private') {
+    const conflict=state.classes.find(c=>c.active!==false&&weeklyOverlap(plan,c)) || (state.supplementaryPlans || []).find(p=>p.active!==false&&p.mode==='private'&&weeklyOverlap(plan,p));
+    if(conflict)fail('Trùng ca cố định với '+(conflict.name || conflict.title)+'. Chọn thứ hoặc giờ khác.');
+  }
+  state.supplementaryPlans ||= [];
+  state.supplementaryPlans.push(plan);
+  return plan;
+}
+export function generateSupplementaryPlans(state, month) {
+  if (!MONTH.test(month) || !isDate(month+'-01')) fail('Tháng không hợp lệ.');
+  const lastDay=new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5)),0)).getUTCDate(),added=[];
+  for(const plan of state.supplementaryPlans || []) {
+    if(plan.active===false)continue;
+    for(let day=1;day<=lastDay;day++) {
+      const date=month+'-'+String(day).padStart(2,'0'),weekday=new Date(date+'T12:00:00Z').getUTCDay() || 7;
+      if(date<plan.startDate || (plan.endDate&&date>plan.endDate) || !plan.days.includes(weekday))continue;
+      const participants=plan.participants.filter(p=>{const s=getStudent(state,p.studentId);return s&&(!s.joinedAt||s.joinedAt<=date)&&(!s.endedAt||s.endedAt>=date)&&(s.active!==false||Boolean(s.endedAt));});
+      if(!participants.length)continue;
+      if(plan.mode==='private') {
+        if(state.sessions.some(s=>s.planId===plan.id&&(s.originalDate===date||(s.status!=='cancelled'&&s.date===date&&s.start<plan.end&&s.end>plan.start))))continue;
+        const created=createSupplementarySession(state,{classId:plan.classId,title:plan.title,date,start:plan.start,end:plan.end,participants});
+        created.planId=plan.id;added.push(created);
+      } else {
+        for(const target of state.sessions.filter(s=>!sessionIsSupplementary(s)&&s.classId===plan.classId&&s.originalDate===date&&s.status!=='cancelled')) {
+          for(const p of participants) {
+            if((target.skippedPlanParticipants || []).some(x=>x.planId===plan.id&&x.studentId===p.studentId)||rosterForSession(state,target).some(s=>s.id===p.studentId))continue;
+            const extra=addSupplementaryStudent(state,target.id,p.studentId,p.rate);extra.planId=plan.id;
+          }
+        }
+      }
+    }
+  }
+  state.sessions.sort((a,b)=>a.date.localeCompare(b.date)||a.start.localeCompare(b.start));
+  return added;
+}
+export function stopSupplementaryPlan(state, planId, stopDate=todayVN()) {
+  const plan=(state.supplementaryPlans || []).find(p=>p.id===planId);
+  if(!plan || !isDate(stopDate))fail('Lịch hoặc ngày ngừng phụ đạo không hợp lệ.');
+  const previous=new Date(stopDate+'T12:00:00Z');previous.setUTCDate(previous.getUTCDate()-1);
+  const end=previous.toISOString().slice(0,10);
+  if(end<plan.startDate)plan.active=false;
+  else plan.endDate=plan.endDate&&plan.endDate<end?plan.endDate:end;
+  const result={cancelled:0,removed:0,preserved:0};
+  for(const s of state.sessions) {
+    if(s.originalDate<stopDate)continue;
+    if(s.planId===planId) {
+      if(s.status==='scheduled'&&s.date===s.originalDate&&!Object.values(s.attendance).some(a=>a.status==='present')){s.status='cancelled';result.cancelled++;}
+      else if(s.status!=='cancelled')result.preserved++;
+    }
+    for(const extra of [...(s.extras || [])].filter(e=>e.planId===planId)) {
+      const a=s.attendance[extra.studentId];
+      if(s.status==='scheduled'&&s.date===s.originalDate&&a?.status==='pending'&&a.rate==null&&!a.submitted&&!a.reviewed&&!a.note){removeSupplementaryStudent(state,s.id,extra.studentId);result.removed++;}
+      else result.preserved++;
+    }
+  }
+  return result;
+}
+
 export function computeInvoice(state, studentId, month) {
   if (!getStudent(state, studentId) || !MONTH.test(month) || !isDate(month + '-01')) fail('Học sinh hoặc tháng không hợp lệ.');
   const lines = [];
@@ -305,6 +396,14 @@ export function validateState(state) {
     if (student.joinedAt && !isDate(student.joinedAt)) fail('Ngày bắt đầu học không hợp lệ.');
     if (student.endedAt && (!isDate(student.endedAt) || student.endedAt < student.joinedAt)) fail('Ngày nghỉ học không hợp lệ.');
   }
+  if (state.supplementaryPlans != null && (!Array.isArray(state.supplementaryPlans) || state.supplementaryPlans.length > 20000)) fail('Danh sách lịch phụ đạo cố định không hợp lệ.');
+  const planIds = new Set();
+  for (const plan of state.supplementaryPlans || []) {
+    validSupplementaryPlan(state, plan);
+    if (planIds.has(plan.id)) fail('Mã lịch phụ đạo cố định bị trùng.');
+    planIds.add(plan.id);
+  }
+  const planDates = new Set();
   const originalKeys = new Set(), makeupKeys = new Set();
   for (const session of state.sessions) {
     if (!classIds.has(session.classId) || !isDate(session.date) || !isDate(session.originalDate)) fail('Lớp hoặc ngày của buổi học không hợp lệ.');
@@ -312,16 +411,33 @@ export function validateState(state) {
     if (!SESSION_STATUS.includes(session.status)) fail('Trạng thái buổi học không hợp lệ.');
     if (session.kind != null && !['regular', 'supplementary'].includes(session.kind)) fail('Loại buổi học không hợp lệ.');
     if (session.title != null && (typeof session.title !== 'string' || session.title.length > 200)) fail('Tên buổi học không hợp lệ.');
+    if (session.planId != null) {
+      const plan = (state.supplementaryPlans || []).find(p=>p.id===session.planId);
+      const key = session.planId+'|'+session.originalDate;
+      if (!plan || plan.mode!=='private' || !sessionIsSupplementary(session) || plan.classId!==session.classId || planDates.has(key)) fail('Liên kết buổi phụ đạo cố định không hợp lệ hoặc bị trùng.');
+      planDates.add(key);
+    }
     if (!sessionIsSupplementary(session)) {
       const originalKey = session.classId + '|' + session.originalDate;
       if (originalKeys.has(originalKey)) fail('Buổi học bị trùng ngày gốc.');
       originalKeys.add(originalKey);
+    }
+    if(session.skippedPlanParticipants!=null&&!Array.isArray(session.skippedPlanParticipants))fail('Ngoại lệ phụ đạo cố định không hợp lệ.');
+    const skippedKeys=new Set();
+    for(const x of session.skippedPlanParticipants || []){
+      const plan=(state.supplementaryPlans || []).find(p=>p.id===x?.planId),key=x?.planId+'|'+x?.studentId;
+      if(!plan||plan.mode!=='join'||plan.classId!==session.classId||!plan.participants.some(p=>p.studentId===x.studentId)||skippedKeys.has(key))fail('Ngoại lệ phụ đạo cố định không hợp lệ hoặc bị trùng.');
+      skippedKeys.add(key);
     }
     if ((session.extras != null && !Array.isArray(session.extras)) || (sessionIsSupplementary(session) && !Array.isArray(session.extras))) fail('Danh sách học sinh bổ trợ không hợp lệ.');
     const extraIds = new Set();
     for (const extra of session.extras || []) {
       if (!extra || !studentIds.has(extra.studentId) || extraIds.has(extra.studentId) || !isMoney(extra.rate)) fail('Học sinh hoặc đơn giá buổi bổ trợ không hợp lệ hay bị trùng.');
       if (!sessionIsSupplementary(session) && getStudent(state, extra.studentId).classId === session.classId) fail('Học sinh bổ trợ đã thuộc lớp của buổi học thường.');
+      if (extra.planId != null) {
+        const plan=(state.supplementaryPlans || []).find(p=>p.id===extra.planId);
+        if(!plan || plan.mode!=='join' || sessionIsSupplementary(session) || plan.classId!==session.classId || !plan.participants.some(p=>p.studentId===extra.studentId)) fail('Liên kết học ghép cố định không hợp lệ.');
+      }
       extraIds.add(extra.studentId);
     }
     if (!session.attendance || typeof session.attendance !== 'object' || Array.isArray(session.attendance)) fail('Bảng điểm danh không hợp lệ.');

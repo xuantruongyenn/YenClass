@@ -147,7 +147,7 @@ export function removeMakeup(state, targetSessionId, studentId) {
   delete target.attendance[studentId];
 }
 /** Add optional attendance to another class without linking it to a missed lesson. */
-export function addSupplementaryStudent(state, targetSessionId, studentId, rate) {
+export function addSupplementaryStudent(state, targetSessionId, studentId, rate, title = '') {
   const target = getSession(state, targetSessionId), student = getStudent(state, studentId);
   if (!target || !student) fail('Không tìm thấy buổi học hoặc học sinh.');
   if (target.status === 'cancelled') fail('Không thể thêm học sinh vào buổi đã hủy.');
@@ -155,7 +155,9 @@ export function addSupplementaryStudent(state, targetSessionId, studentId, rate)
   if (rosterForSession(state, target).some(entry => entry.id === studentId)) fail('Cháu đã có trong danh sách của buổi học.');
   const amount = rate == null ? effectiveRate(state, studentId) : rate;
   if (!isMoney(amount)) fail('Đơn giá buổi bổ trợ phải là số tiền không âm.');
+  if(typeof title!=='string'||title.length>200)fail('Tên lịch phụ đạo không hợp lệ.');
   const extra = { studentId, rate: amount };
+  if(title.trim())extra.title=title.trim();
   target.extras ||= [];
   target.extras.push(extra);
   target.attendance ||= {};
@@ -246,7 +248,7 @@ export function generateSupplementaryPlans(state, month) {
         for(const target of state.sessions.filter(s=>!sessionIsSupplementary(s)&&s.classId===plan.classId&&s.originalDate===date&&s.status!=='cancelled')) {
           for(const p of participants) {
             if((target.skippedPlanParticipants || []).some(x=>x.planId===plan.id&&x.studentId===p.studentId)||rosterForSession(state,target).some(s=>s.id===p.studentId))continue;
-            const extra=addSupplementaryStudent(state,target.id,p.studentId,p.rate);extra.planId=plan.id;
+            const extra=addSupplementaryStudent(state,target.id,p.studentId,p.rate,plan.title);extra.planId=plan.id;
           }
         }
       }
@@ -278,6 +280,33 @@ export function stopSupplementaryPlan(state, planId, stopDate=todayVN()) {
   return result;
 }
 
+/** Save class dates and remove only empty, unreferenced slots outside the class period. */
+export function saveClass(state,classId,values){
+  if(!values||!isDate(values.startDate)||(values.endDate&&(!isDate(values.endDate)||values.endDate<values.startDate)))fail('Ngày bắt đầu hoặc kết thúc lớp không hợp lệ.');
+  if(typeof values.name!=='string'||!values.name.trim()||!Array.isArray(values.days)||!values.days.length||new Set(values.days).size!==values.days.length||values.days.some(d=>!Number.isInteger(d)||d<1||d>7)||!TIME.test(values.start)||!TIME.test(values.end)||values.start>=values.end||!isMoney(values.rate))fail('Tên lớp, thứ học, giờ học hoặc học phí không hợp lệ.');
+  const old=classId?state.classes.find(c=>c.id===classId):null;
+  if(classId&&!old)fail('Không tìm thấy lớp học.');
+  const original=old?{...old}:null;
+  const record={...(old||{}),...values,id:classId||uid('lop'),name:values.name.trim(),endDate:values.endDate||null};
+  if(old)Object.assign(old,record);else state.classes.push(record);
+  const referenced=new Set(state.invoices.flatMap(i=>i.lines.filter(l=>l.sessionId!=null).map(l=>l.sessionId)));
+  for(const s of state.sessions)for(const m of s.makeups||[])referenced.add(m.sourceSessionId);
+  let removed=0,retained=0;
+  state.sessions=state.sessions.filter(s=>{
+    if(s.classId!==record.id||sessionIsSupplementary(s)||(!(s.originalDate<record.startDate)&&!(record.endDate&&s.originalDate>record.endDate)))return true;
+    const untouched=s.status==='scheduled'&&s.date===s.originalDate&&(!original||(s.start===original.start&&s.end===original.end))&&!s.topic&&!s.homework&&!s.homeworkAssigned&&!(s.makeups||[]).length&&!(s.extras||[]).length&&!(s.skippedPlanParticipants||[]).length&&!referenced.has(s.id)&&Object.values(s.attendance).every(a=>a.status==='pending'&&a.rate==null&&!a.submitted&&!a.reviewed&&!a.note);
+    if(untouched){removed++;return false;}retained++;return true;
+  });
+  return {class:record,removed,retained};
+}
+export function studentMonthSessions(state,studentId,month){
+  if(!getStudent(state,studentId)||!MONTH.test(month)||!isDate(month+'-01'))fail('Học sinh hoặc tháng không hợp lệ.');
+  return state.sessions.filter(s=>s.date.startsWith(month)&&rosterForSession(state,s).some(st=>st.id===studentId)).map(s=>{
+    const a=s.attendance[studentId]||pendingAttendance(),extra=(s.extras||[]).find(x=>x.studentId===studentId),makeup=(s.makeups||[]).find(x=>x.studentId===studentId),rate=a.rate??extra?.rate??effectiveRate(state,studentId);
+    return {sessionId:s.id,date:s.date,start:s.start,end:s.end,title:extra?.title||sessionLabel(state,s),kind:makeup?'makeup':sessionIsSupplementary(s)||extra?'supplementary':'regular',recurring:Boolean(s.planId||extra?.planId),status:s.status==='cancelled'?'cancelled':a.status,rate,amount:s.status!=='cancelled'&&a.status==='present'?rate:0,topic:s.topic||'',homeworkAssigned:Boolean(s.homeworkAssigned),homework:s.homework||'',submitted:Boolean(a.submitted),reviewed:Boolean(a.reviewed)};
+  }).sort((a,b)=>(a.date+a.start).localeCompare(b.date+b.start)||a.sessionId.localeCompare(b.sessionId));
+}
+
 export function computeInvoice(state, studentId, month) {
   if (!getStudent(state, studentId) || !MONTH.test(month) || !isDate(month + '-01')) fail('Học sinh hoặc tháng không hợp lệ.');
   const lines = [];
@@ -287,7 +316,7 @@ export function computeInvoice(state, studentId, month) {
     const makeup = (session.makeups || []).find(m => m.studentId === studentId);
     const extra = (session.extras || []).find(entry => entry.studentId === studentId);
     const amount = isMoney(attendance.rate) ? attendance.rate : extra?.rate ?? effectiveRate(state, studentId, makeup?.sourceSessionId);
-    lines.push({ sessionId: session.id, date: session.date, label: `${sessionLabel(state, session)}${makeup ? ' · Học bù' : extra && !sessionIsSupplementary(session) ? ' · Học bổ trợ' : ''}`, amount });
+    lines.push({ sessionId: session.id, date: session.date, label: `${extra?.title ? extra.title+' · '+sessionLabel(state,session) : sessionLabel(state, session)}${makeup ? ' · Học bù' : extra && !sessionIsSupplementary(session) ? ' · Học bổ trợ' : ''}`, amount });
   }
   lines.sort((a, b) => a.date.localeCompare(b.date) || a.sessionId.localeCompare(b.sessionId));
   return { studentId, month, lines, total: lines.reduce((sum, line) => sum + line.amount, 0) };
@@ -388,6 +417,7 @@ export function validateState(state) {
     if (!TIME.test(cls.start) || !TIME.test(cls.end) || cls.start >= cls.end) fail('Giờ kết thúc lớp phải sau giờ bắt đầu.');
     if (!isMoney(cls.rate)) fail('Đơn giá lớp phải là số tiền không âm.');
     for (const key of ['startDate', 'endDate']) if (cls[key] && !isDate(cls[key])) fail('Ngày mở hoặc kết thúc lớp không hợp lệ.');
+    if(cls.startDate&&cls.endDate&&cls.endDate<cls.startDate)fail('Ngày kết thúc lớp phải sau ngày bắt đầu.');
   }
   for (const student of state.students) {
     if (!classIds.has(student.classId)) fail('Lớp của học sinh không tồn tại.');
@@ -438,6 +468,7 @@ export function validateState(state) {
         const plan=(state.supplementaryPlans || []).find(p=>p.id===extra.planId);
         if(!plan || plan.mode!=='join' || sessionIsSupplementary(session) || plan.classId!==session.classId || !plan.participants.some(p=>p.studentId===extra.studentId)) fail('Liên kết học ghép cố định không hợp lệ.');
       }
+      if(extra.title!=null&&(typeof extra.title!=='string'||extra.title.length>200))fail('Tên lịch phụ đạo học ghép không hợp lệ.');
       extraIds.add(extra.studentId);
     }
     if (!session.attendance || typeof session.attendance !== 'object' || Array.isArray(session.attendance)) fail('Bảng điểm danh không hợp lệ.');

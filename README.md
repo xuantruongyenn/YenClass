@@ -45,6 +45,14 @@ Trong môi trường Sites managed, dùng `sites-preview start /workspace/sites/
 
 ## Phụ đạo cố định hàng tuần
 
-Vào **Lịch dạy → Phụ đạo cố định → Tạo lịch hàng tuần**. Chọn học riêng/nhóm nhỏ hoặc học ghép vào lớp khác, thứ học, giờ, ngày áp dụng và các cháu cùng đơn giá mỗi buổi. Ví dụ: cháu học lớp K1 và phụ đạo riêng Chủ nhật 14:00–15:30. Lớp chính của cháu được giữ nguyên.
+Vào **Lịch dạy → Phụ đạo → Thêm lịch phụ đạo (chọn Cố định hàng tuần)**. Chọn học riêng/nhóm nhỏ hoặc học ghép vào lớp khác, thứ học, giờ, ngày áp dụng và các cháu cùng đơn giá mỗi buổi. Ví dụ: cháu học lớp K1 và phụ đạo riêng Chủ nhật 14:00–15:30. Lớp chính của cháu được giữ nguyên.
 
 App tạo ngay các buổi của tháng bắt đầu. Sang tháng mới, bấm **Tạo lịch tháng** để sinh cả lịch lớp và các lịch phụ đạo đã lưu. Tạo lại không làm trùng buổi đã đổi lịch hay đã hủy. Có thể ngừng một lịch từ ngày chọn; buổi đã học/đã đổi riêng và các khoản đã thu được giữ để kiểm tra. Muốn đổi lịch lâu dài, ngừng lịch cũ từ ngày áp dụng rồi tạo lịch mới. **Buổi phụ đạo lẻ** vẫn dành cho ca phát sinh một lần.
+
+## Giao diện phụ đạo và lịch sử học từng cháu
+
+Vào **Lịch dạy → Phụ đạo → Thêm lịch phụ đạo**. Một form dùng chung cho hai loại **Phụ đạo lẻ** và **Cố định hàng tuần**; luôn đặt tên lịch để phân biệt lịch của từng cháu. Phụ đạo riêng hiển thị học sinh tất cả các lớp để chọn, không giới hạn theo lớp nội dung.
+
+Khi thêm/sửa lớp, đặt **Ngày bắt đầu lớp**. Ví dụ chọn ngày 18 thì lịch tháng không sinh những ngày trước 18. Với lớp cũ đã sinh nhầm, lưu lại ngày bắt đầu đúng để loại lịch trống; buổi có ghi nhận/phiếu vẫn được giữ để kiểm tra.
+
+Trong **Học sinh** hoặc **Học phí & khoản thu**, bấm tên cháu hoặc hàng của cháu để xem các buổi trong tháng: ngày/giờ, lớp chính/phụ đạo/học bù, nội dung, điểm danh và phí. Có nút chuyển tháng/lọc trạng thái; việc xem chi tiết không tự tạo phiếu hay thay đổi dữ liệu.

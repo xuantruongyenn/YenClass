@@ -55,7 +55,7 @@ test('demo initialization renders all six views and source-generated drawers', a
 test('real empty state renders each view and persists class → pupil → attendance → invoice → payment workflow', async()=>{
   const env=await boot(model.emptyState()); assert.equal(env.app.isDemo(),false);
   for(const view of ['overview','calendar','classes','students','tuition','settings']){env.app.go(view);assert.doesNotMatch(appHTML(env),/\bundefined\b|NaN/,view)}
-  await env.submit('class-form',{name:'Lớp thử',subject:'Toán',days:['2','4'],start:'17:30',end:'19:30',rate:'120000',color:'#087e8b'});
+  await env.submit('class-form',{name:'Lớp thử',subject:'Toán',days:['2','4'],startDate:'2026-11-01',start:'17:30',end:'19:30',rate:'120000',color:'#087e8b'});
   let state=env.app.getState();assert.equal(state.classes.length,1);assert.equal(state.sessions.length,8);const classId=state.classes[0].id;
   await env.submit('student-form',{name:'Cháu An',classId,parentName:'Chị Hà',phone:'0900000000',joinedAt:'2026-11-01',rate:'120000'});
   state=env.app.getState();assert.equal(state.students.length,1);const studentId=state.students[0].id;const sessionId=state.sessions[0].id;
@@ -93,11 +93,11 @@ function tutoringFixture() {
 
 test('private supplementary session bills selected cross-class pupils at their own rates only after attendance', async()=>{
   const env=await boot(tutoringFixture());
-  await env.click({action:'supplementary-new'});
+  await env.click({action:'tutoring-new'});
   assert.match(panelHTML(env),/Phụ đạo|phụ đạo/);
   const initialCount=env.app.getState().sessions.length;
-  await env.submit('supplementary-form',{
-    mode:'private',classId:'class_a',title:'Ôn tập trước kiểm tra',date:'2026-11-19',start:'16:00',end:'17:00',
+  await env.submit('tutoring-form',{
+    cadence:'once',mode:'private',classId:'class_a',title:'Ôn tập trước kiểm tra',date:'2026-11-19',start:'16:00',end:'17:00',
     studentIds:['pupil_a','pupil_b'],rate_pupil_a:'70000',rate_pupil_b:'90000',topic:'Ôn phân số',
   });
   let state=env.app.getState();
@@ -125,14 +125,14 @@ test('joining an existing class charges a supplementary rate once without invent
   const target=initial.sessions.find(s=>s.classId==='class_b'&&s.date==='2026-11-20');
   const original=initial.sessions.find(s=>s.classId==='class_a'&&s.date==='2026-11-17');
   const env=await boot(initial);
-  await env.click({action:'supplementary-new'});
-  await env.change('supplementary-mode','join');
-  await env.change('supplementary-target',target.id);
+  await env.click({action:'tutoring-new'});
+  await env.change('tutoring-mode','join');
+  await env.change('tutoring-target',target.id);
   assert.match(panelHTML(env),/Ca học ghép/);
   assert.match(panelHTML(env),/value="pupil_a"/);
   assert.doesNotMatch(panelHTML(env),/value="pupil_b"/,'pupil already in the target class is not offered twice');
-  await env.submit('supplementary-form',{
-    mode:'join',target:target.id,classId:'class_a',title:'Phụ đạo ghép lớp',
+  await env.submit('tutoring-form',{
+    cadence:'once',mode:'join',target:target.id,classId:'class_a',title:'Phụ đạo ghép lớp',
     studentIds:['pupil_a'],rate_pupil_a:'80000',
   });
   let state=env.app.getState();
@@ -189,9 +189,9 @@ test('named monthly charge updates a paid invoice and creates a charge-only invo
 
 
 test('weekly plan form saves Sunday recurrence, repeats next month and never duplicates moved lessons',async()=>{
- const env=await boot(tutoringFixture());await env.click({action:'weekly-plans'});assert.match(panelHTML(env),/hàng tuần/);
- await env.click({action:'weekly-new'});assert.match(panelHTML(env),/Chủ nhật/);
- await env.submit('weekly-plan-form',{mode:'private',classId:'class_a',title:'Phụ đạo A Chủ nhật',days:['7'],start:'14:00',end:'15:00',startDate:'2026-11-18',endDate:'',studentIds:['pupil_a'],rate_pupil_a:'90000'});
+ const env=await boot(tutoringFixture());await env.click({action:'tutoring-open'});assert.match(panelHTML(env),/hàng tuần/);
+ await env.click({action:'tutoring-new'});await env.change('tutoring-cadence','weekly');assert.match(panelHTML(env),/Chủ nhật/);
+ await env.submit('tutoring-form',{cadence:'weekly',mode:'private',classId:'class_a',title:'Phụ đạo A Chủ nhật',days:['7'],start:'14:00',end:'15:00',startDate:'2026-11-18',endDate:'',studentIds:['pupil_a'],rate_pupil_a:'90000'});
  let state=env.app.getState();assert.equal(state.supplementaryPlans.length,1);const planId=state.supplementaryPlans[0].id;
  assert.equal(state.sessions.filter(x=>x.planId===planId).length,2);assert.equal(state.students.find(x=>x.id==='pupil_a').classId,'class_a');
  await env.click({action:'generate-month'});assert.equal(env.app.getState().sessions.filter(x=>x.planId===planId).length,2);
@@ -200,4 +200,32 @@ test('weekly plan form saves Sunday recurrence, repeats next month and never dup
  await env.click({action:'weekly-stop',id:planId});assert.match(panelHTML(env),/Ngừng từ ngày/);
  await env.submit('weekly-stop-form',{stopDate:'2026-12-01'},{id:planId});state=env.app.getState();assert.ok(state.sessions.filter(x=>x.planId===planId&&x.date.startsWith('2026-12')).every(x=>x.status==='cancelled'));
  model.validateState(state);
+});
+
+
+test('unified tutoring form exposes both named types and all-class pupils for one-off lessons',async()=>{
+ const env=await boot(tutoringFixture());env.app.go('calendar');assert.match(appHTML(env),/data-action="tutoring-open"/);assert.doesNotMatch(appHTML(env),/data-action="weekly-plans"|data-action="supplementary-new"/);
+ await env.click({action:'tutoring-new'});assert.match(panelHTML(env),/id="tutoring-form"/);assert.match(panelHTML(env),/name="cadence"/);assert.match(panelHTML(env),/Phụ đạo lẻ/);assert.match(panelHTML(env),/cố định hàng tuần/);assert.match(panelHTML(env),/name="title"/);assert.match(panelHTML(env),/name="date"/);
+ for(const id of ['pupil_a','pupil_b','pupil_c'])assert.match(panelHTML(env),new RegExp('value="'+id+'"'));
+ await env.change('tutoring-cadence','weekly');assert.match(panelHTML(env),/name="days"/);assert.match(panelHTML(env),/name="startDate"/);assert.doesNotMatch(panelHTML(env),/name="date"/);
+ await env.change('tutoring-cadence','once');assert.match(panelHTML(env),/name="date"/);
+});
+test('new class defaults to today and saving an 18th start never generates earlier lessons',async()=>{
+ const env=await boot(model.emptyState());await env.click({action:'class-new'});assert.match(panelHTML(env),/name="startDate" value="2026-11-18"/);
+ await env.submit('class-form',{name:'K1',days:['2','4'],startDate:'2026-11-18',start:'17:30',end:'19:30',rate:'100000',color:'#087e8b'});
+ const state=env.app.getState();assert.equal(state.classes[0].startDate,'2026-11-18');assert.deepEqual(Array.from(state.sessions,s=>s.date),['2026-11-19','2026-11-24','2026-11-26']);
+});
+test('clicking pupil in students or tuition opens actual monthly sessions without creating an invoice',async()=>{
+ const initial=tutoringFixture(),regular=initial.sessions.find(x=>x.classId==='class_a'&&x.date==='2026-11-17');regular.topic='Phân số đã học';model.setAttendance(initial,regular.id,'pupil_a','present');
+ const extra=model.createSupplementarySession(initial,{classId:'class_a',title:'Phụ đạo cháu An',date:'2026-11-22',start:'14:00',end:'15:00',participants:[{studentId:'pupil_a',rate:80000}]});model.setAttendance(initial,extra.id,'pupil_a','present');
+ const env=await boot(initial);env.app.go('students');assert.match(appHTML(env),/data-action="student-open"/);await env.click({action:'student-open',id:'pupil_a'});
+ assert.match(panelHTML(env),/Phân số đã học/);assert.match(panelHTML(env),/Phụ đạo cháu An/);assert.match(panelHTML(env),/180\.000/);assert.match(panelHTML(env),/Có mặt/);assert.equal(env.app.getState().invoices.length,0);assert.equal(env.requests.length,1);
+ env.app.go('tuition');assert.match(appHTML(env),/data-action="student-open"/);await env.click({action:'student-open',id:'pupil_a'});assert.match(panelHTML(env),/Phân số đã học/);
+ await env.click({action:'student-month-next',id:'pupil_a'});assert.match(panelHTML(env),/Tháng 12, 2026/);assert.doesNotMatch(panelHTML(env),/Phân số đã học/);
+});
+
+test('switching unified types preserves the entered name and selected pupil rates',async()=>{
+ const env=await boot(tutoringFixture());await env.click({action:'tutoring-new'});
+ const form=node();env.elements.set('#tutoring-form',form);form.fields={cadence:'once',mode:'private',title:'Phụ đạo An cuối tuần',classId:'class_a',date:'2026-11-22',start:'14:00',end:'15:00',studentIds:['pupil_a'],rate_pupil_a:'85000'};
+ await env.change('tutoring-cadence','weekly');assert.match(panelHTML(env),/value="Phụ đạo An cuối tuần"/);assert.match(panelHTML(env),/value="85000"/);assert.match(panelHTML(env),/value="pupil_a" checked/);
 });

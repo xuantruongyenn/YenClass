@@ -540,3 +540,18 @@ td.charge-line-controls .actions { gap: 8px; }
 .weekly-plan-card li strong { font-size: var(--font-label); white-space: nowrap; }
 .student-weekly-note { display: block; color: #426f68; font-size: var(--font-meta); margin-top: 5px; white-space: normal; min-width: 180px; }
 @media (max-width: 600px) { .weekly-plan-card { padding: 18px; } .weekly-plan-card .btn { width: 100%; } }
+
+/* Pupil month view */
+.student-click-row { cursor: pointer; }
+.student-name-button { border: 0; padding: 5px 0; background: transparent; color: var(--teal-dark); font: inherit; font-weight: 600; text-align: left; min-height: 44px; text-decoration: underline; text-decoration-color: #95c3c5; text-underline-offset: 4px; }
+.student-month-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; margin-bottom: 22px; }
+.student-attendance-stats { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; margin-bottom: 20px; }
+.student-attendance-stats > div { padding: 16px 12px; border: 1px solid var(--line); border-radius: 8px; background: #f7fbfa; }
+.student-attendance-stats strong { display: block; font-size: 1.6rem; color: var(--teal-dark); }
+.student-attendance-stats span { display: block; font-size: var(--font-meta); }
+.student-session-tabs { margin: 22px 0; }
+.student-session-list { display: grid; gap: 16px; }
+.student-session-card { border: 1px solid var(--line); border-radius: 9px; padding: 20px; }
+.student-session-card h4 { font-size: var(--font-section); margin: 10px 0; color: #365b6a; }
+.student-session-card p { margin: 10px 0; overflow-wrap: anywhere; }
+@media (max-width: 600px) { .student-month-toolbar > .month-control { width: 100%; justify-content: space-between; } .student-month-toolbar > .actions { width: 100%; } .student-month-toolbar .btn { flex: 1 1 140px; } .student-session-card { padding: 17px; } }

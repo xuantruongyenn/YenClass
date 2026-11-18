@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyState, demoState, todayVN, generateSessions, rosterForSession, setAttendance, addMakeup, removeMakeup, computeInvoice, createInvoice, invoiceBalance, recordPayment, invoiceChanged, reviseInvoice, updateStudentEnrollment, createSupplementarySession, addSupplementaryStudent, removeSupplementaryStudent, sessionIsSupplementary, sessionLabel, addInvoiceCharge, removeInvoiceCharge, invoiceTotals, validateState, createSupplementaryPlan, stopSupplementaryPlan } from '../public/model.js';
+import { emptyState, demoState, todayVN, generateSessions, rosterForSession, setAttendance, addMakeup, removeMakeup, computeInvoice, createInvoice, invoiceBalance, recordPayment, invoiceChanged, reviseInvoice, updateStudentEnrollment, createSupplementarySession, addSupplementaryStudent, removeSupplementaryStudent, sessionIsSupplementary, sessionLabel, addInvoiceCharge, removeInvoiceCharge, invoiceTotals, validateState, createSupplementaryPlan, stopSupplementaryPlan, saveClass, studentMonthSessions } from '../public/model.js';
 
 function fixture() {
   const state = emptyState();
@@ -375,4 +375,28 @@ test('duplicate fixed joins for the same pupil and weekday reject without adding
  const s=fixture();createSupplementaryPlan(s,weeklyOptions({mode:'join',classId:'b',days:[5]}));
  assert.throws(()=>createSupplementaryPlan(s,weeklyOptions({mode:'join',classId:'b',days:[5],title:'Duplicate'})),/trùng/);
  assert.equal(s.supplementaryPlans.length,1);validateState(s);
+});
+
+
+test('class start on the 18th excludes earlier recurring slots and is persisted',()=>{
+ const s=emptyState(),result=saveClass(s,null,{name:'K1',days:[2,4],start:'17:30',end:'19:30',rate:100000,startDate:'2026-11-18'});generateSessions(s,'2026-11');
+ assert.equal(result.class.startDate,'2026-11-18');assert.deepEqual(s.sessions.map(x=>x.date),['2026-11-19','2026-11-24','2026-11-26']);validateState(s);
+});
+test('correcting an old class start cleans empty wrong dates but preserves attendance and invoice history',()=>{
+ const s=fixture(),old=s.classes.find(x=>x.id==='a'),recorded=find(s,'a','2026-11-03');setAttendance(s,recorded.id,'an','present');createInvoice(s,'an','2026-11');
+ const invoice=JSON.stringify(s.invoices);const result=saveClass(s,'a',{...old,startDate:'2026-11-18'});
+ assert.equal(result.removed,4);assert.equal(result.retained,1);assert.ok(s.sessions.some(x=>x.id===recorded.id));assert.equal(JSON.stringify(s.invoices),invoice);
+ generateSessions(s,'2026-11');assert.equal(s.sessions.filter(x=>x.classId==='a'&&x.originalDate<'2026-11-18').length,1);validateState(s);
+});
+test('monthly pupil history contains actual main, makeup and named tutoring attendance with correct fees',()=>{
+ const s=fixture(),regular=find(s,'a','2026-11-03');regular.topic='Phân số';setAttendance(s,regular.id,'an','present');
+ const source=find(s,'a','2026-11-05'),target=find(s,'b','2026-11-06');addMakeup(s,source.id,'an',target.id);setAttendance(s,target.id,'an','present');
+ const extra=createSupplementarySession(s,{classId:'a',title:'Phụ đạo An',date:'2026-11-08',start:'14:00',end:'15:00',participants:[{studentId:'an',rate:80000}]});setAttendance(s,extra.id,'an','present');
+ const before=JSON.stringify(s),rows=studentMonthSessions(s,'an','2026-11'),attended=rows.filter(x=>x.status==='present');
+ assert.deepEqual(attended.map(x=>x.kind),['regular','makeup','supplementary']);assert.equal(attended.reduce((n,x)=>n+x.amount,0),320000);assert.equal(attended[0].topic,'Phân số');assert.equal(attended[2].title,'Phụ đạo An');assert.equal(JSON.stringify(s),before);
+ extra.date='2026-12-01';assert.equal(studentMonthSessions(s,'an','2026-12')[0].sessionId,extra.id);assert.equal(studentMonthSessions(s,'an','2026-11').some(x=>x.sessionId===extra.id),false);
+});
+test('named one-off class joins retain their distinct title in pupil history and invoices',()=>{
+ const s=fixture(),target=find(s,'b','2026-11-06');addSupplementaryStudent(s,target.id,'an',80000,'Phụ đạo riêng An ghép B');setAttendance(s,target.id,'an','present');
+ assert.equal(studentMonthSessions(s,'an','2026-11').find(x=>x.sessionId===target.id).title,'Phụ đạo riêng An ghép B');assert.match(computeInvoice(s,'an','2026-11').lines[0].label,/Phụ đạo riêng An ghép B/);validateState(s);
 });

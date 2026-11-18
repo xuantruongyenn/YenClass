@@ -34,7 +34,7 @@ async function boot(initialState = null, failGet = false) {
   const context = vm.createContext({ ...model, todayVN: now=>model.todayVN(now ?? new Date(fixedNow)), console, Intl, Date: FixedDate, Math, JSON, Number, String, Object, Array, Set, Map, Error, RegExp, Promise, structuredClone, document, window: {addEventListener(){},scrollTo(){}}, location:{hash:'',reload(){}}, navigator:{clipboard:{writeText:async()=>{}}}, FormData: MockFormData, fetch, setTimeout:()=>0, clearTimeout(){}, URL, Blob });
   vm.runInContext(source,context,{filename:'app.js'});
   await context.harness.init();
-  return { app:context.harness, elements, listeners, requests, async click(dataset){const target={dataset,closest(selector){return selector==='[data-action]'?this:null}};await listeners.get('click')({target})}, async submit(id,fields,dataset={}){await listeners.get('submit')({preventDefault(){},target:{id,fields,dataset}})} };
+  return { app:context.harness, elements, listeners, requests, async change(id,value,dataset={}){await listeners.get('change')({target:{id,value,dataset}})}, async click(dataset){const target={dataset,closest(selector){return selector==='[data-action]'?this:null}};await listeners.get('click')({target})}, async submit(id,fields,dataset={}){await listeners.get('submit')({preventDefault(){},target:{id,fields,dataset}})} };
 }
 const appHTML = env => env.elements.get('#app').innerHTML;
 const panelHTML = env => env.elements.get('#overlay').innerHTML;
@@ -73,4 +73,116 @@ test('real empty state renders each view and persists class → pupil → attend
 
 test('connection failures render a retry/sign-in state instead of a false saved state', async()=>{
   const env=await boot(null,true);assert.match(appHTML(env),/Chưa mở được sổ lớp/);assert.match(appHTML(env),/503/);assert.match(appHTML(env),/signin-with-chatgpt/);
+});
+
+function tutoringFixture() {
+  const state = model.emptyState();
+  state.classes = [
+    { id:'class_a', name:'Lớp A', subject:'Toán 6', color:'#087e8b', days:[2], start:'17:30', end:'19:30', rate:100000, startDate:'2026-11-01', active:true },
+    { id:'class_b', name:'Lớp B', subject:'Toán 7', color:'#b68b43', days:[5], start:'18:00', end:'20:00', rate:150000, startDate:'2026-11-01', active:true },
+  ];
+  state.students = [
+    { id:'pupil_a', name:'Cháu An', classId:'class_a', joinedAt:'2026-11-01', rate:100000, parentName:'Chị Hà', phone:'', active:true },
+    { id:'pupil_b', name:'Cháu Bình', classId:'class_b', joinedAt:'2026-11-01', rate:150000, parentName:'Chị Mai', phone:'', active:true },
+    { id:'pupil_c', name:'Cháu Chi', classId:'class_a', joinedAt:'2026-11-01', rate:120000, parentName:'Anh Nam', phone:'', active:true },
+  ];
+  model.generateSessions(state,'2026-11');
+  model.validateState(state);
+  return state;
+}
+
+test('private supplementary session bills selected cross-class pupils at their own rates only after attendance', async()=>{
+  const env=await boot(tutoringFixture());
+  await env.click({action:'supplementary-new'});
+  assert.match(panelHTML(env),/Phụ đạo|phụ đạo/);
+  const initialCount=env.app.getState().sessions.length;
+  await env.submit('supplementary-form',{
+    mode:'private',classId:'class_a',title:'Ôn tập trước kiểm tra',date:'2026-11-19',start:'16:00',end:'17:00',
+    studentIds:['pupil_a','pupil_b'],rate_pupil_a:'70000',rate_pupil_b:'90000',topic:'Ôn phân số',
+  });
+  let state=env.app.getState();
+  assert.equal(state.sessions.length,initialCount+1);
+  const added=state.sessions.find(s=>s.kind==='supplementary');
+  assert.ok(added,'form must create a supplementary session');
+  assert.deepEqual(Array.from(model.rosterForSession(state,added),s=>s.id).sort(),['pupil_a','pupil_b']);
+  assert.equal(model.computeInvoice(state,'pupil_a','2026-11').total,0,'selection alone does not charge tuition');
+  assert.equal(model.computeInvoice(state,'pupil_b','2026-11').total,0);
+  await env.click({action:'attendance',session:added.id,student:'pupil_a',value:'present'});
+  await env.click({action:'attendance',session:added.id,student:'pupil_b',value:'present'});
+  state=env.app.getState();
+  assert.equal(model.computeInvoice(state,'pupil_a','2026-11').total,70000);
+  assert.equal(model.computeInvoice(state,'pupil_b','2026-11').total,90000);
+  assert.equal(model.computeInvoice(state,'pupil_c','2026-11').total,0,'unselected classmate is never enrolled or billed');
+  await env.click({action:'invoice-open',id:'pupil_a'});
+  assert.match(panelHTML(env),/Ôn tập trước kiểm tra|Phụ đạo|phụ đạo/);
+  assert.match(panelHTML(env),/70\.000/);
+  assert.ok(env.requests.filter(r=>r.options.method==='PUT').length>=4);
+  model.validateState(env.app.getState());
+});
+
+test('joining an existing class charges a supplementary rate once without inventing a missed lesson', async()=>{
+  const initial=tutoringFixture();
+  const target=initial.sessions.find(s=>s.classId==='class_b'&&s.date==='2026-11-20');
+  const original=initial.sessions.find(s=>s.classId==='class_a'&&s.date==='2026-11-17');
+  const env=await boot(initial);
+  await env.click({action:'supplementary-new'});
+  await env.change('supplementary-mode','join');
+  await env.change('supplementary-target',target.id);
+  assert.match(panelHTML(env),/Ca học ghép/);
+  assert.match(panelHTML(env),/value="pupil_a"/);
+  assert.doesNotMatch(panelHTML(env),/value="pupil_b"/,'pupil already in the target class is not offered twice');
+  await env.submit('supplementary-form',{
+    mode:'join',target:target.id,classId:'class_a',title:'Phụ đạo ghép lớp',
+    studentIds:['pupil_a'],rate_pupil_a:'80000',
+  });
+  let state=env.app.getState();
+  const joined=state.sessions.find(s=>s.id===target.id);
+  assert.equal(state.sessions.length,initial.sessions.length,'join reuses the chosen session');
+  assert.deepEqual(Array.from(model.rosterForSession(state,joined),s=>s.id).sort(),['pupil_a','pupil_b']);
+  assert.equal(state.sessions.find(s=>s.id===original.id).attendance.pupil_a.status,'pending');
+  assert.equal(joined.makeups.length,0,'extra tuition does not create an absence/makeup link');
+  await env.click({action:'attendance',session:target.id,student:'pupil_a',value:'present'});
+  await env.click({action:'attendance',session:target.id,student:'pupil_b',value:'present'});
+  state=env.app.getState();
+  const extraInvoice=model.computeInvoice(state,'pupil_a','2026-11');
+  assert.equal(extraInvoice.total,80000);
+  assert.equal(extraInvoice.lines.filter(line=>line.sessionId===target.id).length,1);
+  assert.equal(model.computeInvoice(state,'pupil_b','2026-11').total,150000,'regular pupil keeps the ordinary class rate');
+  assert.equal(model.computeInvoice(state,'pupil_c','2026-11').total,0);
+  model.validateState(state);
+});
+
+test('named monthly charge updates a paid invoice and creates a charge-only invoice for selected pupils', async()=>{
+  const initial=tutoringFixture();
+  const attended=initial.sessions.find(s=>s.classId==='class_a');
+  model.setAttendance(initial,attended.id,'pupil_a','present');
+  const originalInvoice=model.createInvoice(initial,'pupil_a','2026-11');
+  originalInvoice.notifiedAt='2026-11-10T02:00:00.000Z';
+  originalInvoice.payments=[{id:'paid_original',amount:100000,date:'2026-11-10',note:'Đã chuyển khoản'}];
+  const env=await boot(initial);
+  await env.click({action:'charge-new'});
+  assert.match(panelHTML(env),/Khoản thu|khoản thu/);
+  await env.submit('charge-form',{
+    studentIds:['pupil_a','pupil_b'],label:'Tài liệu ôn tập tháng 11',amount:'50000',date:'2026-11-18',
+  });
+  const state=env.app.getState();
+  const paid=state.invoices.find(i=>i.studentId==='pupil_a'&&i.month==='2026-11');
+  const chargeOnly=state.invoices.find(i=>i.studentId==='pupil_b'&&i.month==='2026-11');
+  assert.equal(paid.total,150000);
+  assert.equal(paid.payments.length,1);
+  assert.equal(paid.payments[0].id,'paid_original');
+  assert.equal(model.invoiceBalance(paid),50000);
+  assert.equal(paid.notifiedAt,null,'changed amount requires a fresh notification');
+  assert.equal(chargeOnly.total,50000);
+  assert.equal(chargeOnly.lines.length,1);
+  assert.match(chargeOnly.lines[0].label,/Tài liệu ôn tập tháng 11/);
+  assert.equal(state.invoices.some(i=>i.studentId==='pupil_c'),false,'no fee created for an unselected pupil');
+  assert.equal(model.computeInvoice(state,'pupil_c','2026-11').total,0);
+  env.app.invoicePanel('pupil_b');
+  assert.match(panelHTML(env),/Tài liệu ôn tập tháng 11/);
+  assert.match(panelHTML(env),/50\.000/);
+  assert.match(panelHTML(env),/Học phí \(gồm phụ đạo\)/);
+  assert.match(panelHTML(env),/Khoản thu thêm/);
+  assert.match(panelHTML(env),/TỔNG CẦN ĐÓNG/);
+  model.validateState(state);
 });

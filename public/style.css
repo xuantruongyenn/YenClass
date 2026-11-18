@@ -365,6 +365,34 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--teal); width: 
 .small-text { font-size: var(--font-meta); line-height: 1.85; }
 .dialog-open { overflow: hidden; }
 
+/* Supplemental sessions and monthly charge selection */
+.picker-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; margin: 22px 0 13px; }
+.picker-heading h3, .picker-heading > strong { margin: 0; color: #3c6375; font-size: var(--font-section); font-weight: 600; }
+.picker-heading p, .picker-heading > small { margin: 0; color: #627e8c; font-size: var(--font-meta); line-height: 1.8; }
+.student-picker { max-height: 420px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid #d5e3e8; border-radius: 9px; background: #fff; margin-bottom: 20px; }
+.student-option { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 17px 16px; border-bottom: 1px solid #e3ecef; }
+.student-option:last-child { border-bottom: 0; }
+.student-option:has(.check-label input[type='checkbox']:checked) { background: #edf7f3; }
+.student-option .check-label { margin: 0; min-width: 0; flex: 1; align-items: center; }
+.student-option .check-label > span { min-width: 0; }
+.student-option .check-label strong { display: block; color: #355463; font-size: var(--font-body); font-weight: 550; line-height: 1.7; overflow-wrap: anywhere; }
+.student-option .check-label small { display: block; color: #637e8c; font-size: var(--font-meta); line-height: 1.8; margin-top: 3px; }
+.participant-rate { display: flex; flex-direction: column; gap: 6px; width: 140px; flex-shrink: 0; }
+.participant-rate > span { color: #4d6e7d; font-size: var(--font-meta); line-height: 1.65; }
+.participant-rate input { width: 100%; min-width: 0; min-height: 46px; border: 1px solid #c8dbe2; border-radius: 7px; background: #fff; color: #345262; padding: 10px 12px; font-size: var(--font-body); line-height: 1.6; font-variant-numeric: tabular-nums; }
+.participant-rate input:focus { border-color: #529da7; outline: 0; box-shadow: 0 0 0 3px #087e8b0e; }
+.rate-hint { color: #627e8b; font-size: var(--font-meta); line-height: 1.85; margin: 10px 0 18px; }
+.invoice-breakdown { width: 100%; list-style: none; padding: 14px 0 0; margin: 5px 0 0; border-top: 1px solid #cde3db; }
+.payment-summary > .invoice-breakdown { display: block; }
+.invoice-breakdown > div, .invoice-breakdown > li { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 6px 16px; padding: 8px 0; color: #4e756a; font-size: var(--font-label); line-height: 1.8; }
+.invoice-breakdown > * > span:first-child { flex: 1; min-width: min(100%, 160px); }
+.invoice-breakdown strong { color: #2f6d5e; font-size: var(--font-body); font-weight: 550; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.supplementary-actions, .charge-line-controls:not(td) { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.supplementary-actions { margin: 16px 0; }
+.charge-line-controls .btn, .supplementary-actions .btn { max-width: 100%; white-space: normal; }
+td.charge-line-controls { white-space: normal; min-width: 160px; }
+td.charge-line-controls .actions { gap: 8px; }
+
 /* Feedback states */
 .toast { position: fixed; bottom: 25px; left: 50%; z-index: 200; background: #244d56; color: #f0f7f6; border: 1px solid #38616b; box-shadow: 0 8px 30px #112e3825; border-radius: 9px; padding: 14px 21px; font-size: var(--font-body); line-height: 1.8; width: max-content; max-width: calc(100% - 32px); opacity: 0; transform: translate(-50%, 12px); transition: opacity .18s, transform .18s; pointer-events: none; }
 .toast.visible { opacity: 1; transform: translate(-50%, 0); }
@@ -457,6 +485,10 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--teal); width: 
   .toast { bottom: 18px; padding: 13px 17px; }
 }
 @media (max-width: 600px) {
+  .student-picker { max-height: 360px; }
+  .student-option { flex-direction: column; align-items: stretch; gap: 12px; }
+  .participant-rate { display: grid; grid-template-columns: minmax(0, 1fr) 130px; align-items: center; width: 100%; gap: 12px; }
+  .supplementary-actions > .btn { flex: 1 1 200px; }
   .stats-grid, .class-grid, .upcoming-grid { grid-template-columns: 1fr; }
   .stat-card { padding: 21px; }
   .stat-top { min-height: 42px; }

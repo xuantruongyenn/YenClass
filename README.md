@@ -14,6 +14,13 @@ GitHub lưu mã nguồn của app. Dữ liệu thật lưu tại cơ sở dữ l
 3. Khi học sinh nghỉ, đặt buổi học bù liên kết với buổi nghỉ. Chỉ điểm danh có mặt mới phát sinh học phí.
 4. Lập bảng học phí tháng, sao chép nội dung thông báo gửi phụ huynh rồi đánh dấu đã thông báo; ghi từng lần nhận tiền để theo dõi số còn thiếu.
 
+## Phụ đạo và khoản thu thêm
+
+- **Tạo buổi phụ đạo riêng:** chọn ngày giờ, lớp phụ trách và đúng các cháu tham gia. Có thể chọn học sinh từ nhiều lớp và đặt đơn giá riêng cho từng cháu. Chỉ cháu được điểm danh có mặt mới tính tiền buổi phụ đạo.
+- **Ghép vào ca có sẵn:** chọn ca đích và các cháu học thêm, kèm đơn giá từng cháu. Đây là học thêm nên không cần gắn với một buổi nghỉ; dùng chức năng học bù khi cháu cần bù một buổi đã nghỉ.
+- **Thêm khoản thu tháng:** đặt tên rõ ràng như “Tài liệu tháng 11” hoặc “Lệ phí kiểm tra”, nhập số tiền và chọn các cháu cần thu. Số tiền được áp dụng riêng cho mỗi cháu đã chọn và hiện thành dòng riêng trong phiếu học phí.
+- Sau khi thêm khoản thu hoặc cập nhật học phí đã thông báo, mở lại phiếu, kiểm tra các dòng tiền và gửi thông báo mới. Các khoản đã đóng vẫn được giữ lại để tính số còn thiếu.
+
 Thông báo được soạn để sao chép; ứng dụng không tự gửi Zalo, SMS hoặc email. Lần đầu mở app hiển thị dữ liệu minh họa riêng để dùng thử. Bấm Bắt đầu sử dụng để tạo sổ lớp thật trống.
 
 ## Lưu trữ và quyền truy cập

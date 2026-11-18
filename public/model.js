@@ -7,6 +7,7 @@ const MONTH = /^\d{4}-\d{2}$/;
 const TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const isDate = value => typeof value === 'string' && DATE.test(value) && !Number.isNaN(Date.parse(value + 'T12:00:00Z')) && new Date(value + 'T12:00:00Z').toISOString().slice(0, 10) === value;
 const isMoney = value => Number.isSafeInteger(value) && value >= 0;
+const pendingAttendance = () => ({ status: 'pending', submitted: false, reviewed: false, note: '' });
 const fail = message => { throw new Error(message); };
 const getSession = (state, value) => typeof value === 'string' ? state.sessions.find(x => x.id === value) : value;
 const getStudent = (state, value) => state.students.find(x => x.id === value);
@@ -24,7 +25,15 @@ export function monthOf(date = todayVN()) { return date.slice(0, 7); }
 export function emptyState() {
   return { version: 1, classes: [], students: [], sessions: [], invoices: [], settings: { name: 'Lớp cô Yến', teacherName: 'Cô Yến', currency: 'VND', timezone: TIME_ZONE, billingMode: 'attendance' } };
 }
+export function sessionIsSupplementary(session) { return session?.kind === 'supplementary'; }
+export function sessionLabel(state, sessionOrId) {
+  const session = getSession(state, sessionOrId);
+  if (!session) return 'Buổi học';
+  const name = state.classes.find(c => c.id === session.classId)?.name || 'Lớp học';
+  return sessionIsSupplementary(session) ? (session.title?.trim() || 'Buổi bổ trợ · ' + name) : name;
+}
 function eligible(student, session) {
+  if (sessionIsSupplementary(session)) return false;
   return student.classId === session.classId && (student.joinedAt || '0000-01-01') <= session.originalDate && (!student.endedAt || student.endedAt >= session.date) && (student.active !== false || Boolean(student.endedAt));
 }
 /** Update a pupil without silently transferring their history to another class. Stopping is inclusive of the given date. */
@@ -43,7 +52,8 @@ export function updateStudentEnrollment(state, studentId, patch, effectiveDate =
     const attendance = session.attendance?.[studentId];
     const untouched = attendance?.status === 'pending' && attendance.rate == null && !attendance.submitted && !attendance.reviewed && !attendance.note;
     const isMakeup = (session.makeups || []).some(m => m.studentId === studentId);
-    if (untouched && !isMakeup && !eligible(student, session)) delete session.attendance[studentId];
+    const isExtra = (session.extras || []).some(extra => extra.studentId === studentId);
+    if (untouched && !isMakeup && !isExtra && !eligible(student, session)) delete session.attendance[studentId];
   }
   return student;
 }
@@ -53,8 +63,9 @@ export function rosterForSession(state, sessionOrId) {
   if (!session) return [];
   const captured = Object.keys(session.attendance || {});
   const makeupIds = (session.makeups || []).map(m => m.studentId);
-  return state.students.filter(student => eligible(student, session) || captured.includes(student.id) || makeupIds.includes(student.id))
-    .map(student => ({ ...student, isMakeup: makeupIds.includes(student.id), makeup: (session.makeups || []).find(m => m.studentId === student.id) || null, attendance: session.attendance?.[student.id] || { status: 'pending', submitted: false, reviewed: false, note: '' } }));
+  const extraIds = (session.extras || []).map(extra => extra.studentId);
+  return state.students.filter(student => sessionIsSupplementary(session) ? extraIds.includes(student.id) : eligible(student, session) || captured.includes(student.id) || makeupIds.includes(student.id) || extraIds.includes(student.id))
+    .map(student => ({ ...student, isMakeup: makeupIds.includes(student.id), makeup: (session.makeups || []).find(m => m.studentId === student.id) || null, isSupplementary: extraIds.includes(student.id), extra: (session.extras || []).find(extra => extra.studentId === student.id) || null, attendance: session.attendance?.[student.id] || pendingAttendance() }));
 }
 export function effectiveRate(state, studentId, sourceSessionId) {
   const student = getStudent(state, studentId);
@@ -74,7 +85,7 @@ export function generateSessions(state, month) {
       const date = `${month}-${String(day).padStart(2, '0')}`;
       const weekday = new Date(date + 'T12:00:00Z').getUTCDay() || 7;
       if (!(cls.days || []).includes(weekday) || (cls.startDate && date < cls.startDate) || (cls.endDate && date > cls.endDate)) continue;
-      if (state.sessions.some(s => s.classId === cls.id && s.originalDate === date)) continue;
+      if (state.sessions.some(s => !sessionIsSupplementary(s) && s.classId === cls.id && s.originalDate === date)) continue;
       const session = { id: uid('buoi'), classId: cls.id, originalDate: date, date, start: cls.start, end: cls.end, status: 'scheduled', topic: '', homeworkAssigned: false, homework: '', attendance: {}, makeups: [] };
       for (const student of state.students.filter(s => eligible(s, session))) session.attendance[student.id] = { status: 'pending', submitted: false, reviewed: false, note: '' };
       state.sessions.push(session);
@@ -99,7 +110,10 @@ export function setAttendance(state, sessionId, studentId, status) {
     if (source?.attendance?.[studentId]?.status !== 'absent') fail('Buổi học gốc phải được đánh dấu nghỉ.');
   }
   // Retain a prior rate if attendance is corrected, so changing current prices cannot rewrite history.
-  if (status === 'present' && !isMoney(attendance.rate)) attendance.rate = effectiveRate(state, studentId, makeup?.sourceSessionId);
+  if (status === 'present' && !isMoney(attendance.rate)) {
+    const extra = (session.extras || []).find(entry => entry.studentId === studentId);
+    attendance.rate = extra ? extra.rate : effectiveRate(state, studentId, makeup?.sourceSessionId);
+  }
   attendance.status = status;
   return attendance;
 }
@@ -108,6 +122,8 @@ export function addMakeup(state, sourceSessionId, studentId, targetSessionId) {
   const target = getSession(state, targetSessionId);
   if (!source || !target || !getStudent(state, studentId)) fail('Không tìm thấy thông tin học bù.');
   if (source.id === target.id) fail('Buổi học bù phải khác buổi học gốc.');
+  if (sessionIsSupplementary(source) || (source.extras || []).some(extra => extra.studentId === studentId)) fail('Buổi học bổ trợ không dùng làm buổi nghỉ gốc để xếp học bù.');
+  if (sessionIsSupplementary(target)) fail('Hãy chọn ca học thường để xếp học bù. Buổi bổ trợ có danh sách học sinh riêng.');
   if (source.status === 'cancelled' || target.status === 'cancelled') fail('Không thể học bù ở buổi đã hủy.');
   if (!rosterForSession(state, source).some(s => s.id === studentId)) fail('Cháu không có trong buổi học gốc.');
   if ((source.makeups || []).some(m => m.studentId === studentId)) fail('Hãy chọn buổi học gốc, không chọn một buổi học bù khác.');
@@ -129,6 +145,48 @@ export function removeMakeup(state, targetSessionId, studentId) {
   target.makeups = target.makeups.filter(m => m !== makeup);
   delete target.attendance[studentId];
 }
+/** Add optional attendance to another class without linking it to a missed lesson. */
+export function addSupplementaryStudent(state, targetSessionId, studentId, rate) {
+  const target = getSession(state, targetSessionId), student = getStudent(state, studentId);
+  if (!target || !student) fail('Không tìm thấy buổi học hoặc học sinh.');
+  if (target.status === 'cancelled') fail('Không thể thêm học sinh vào buổi đã hủy.');
+  if (!sessionIsSupplementary(target) && student.classId === target.classId) fail('Cháu thuộc lớp này; hãy điểm danh trong danh sách học sinh của lớp.');
+  if (rosterForSession(state, target).some(entry => entry.id === studentId)) fail('Cháu đã có trong danh sách của buổi học.');
+  const amount = rate == null ? effectiveRate(state, studentId) : rate;
+  if (!isMoney(amount)) fail('Đơn giá buổi bổ trợ phải là số tiền không âm.');
+  const extra = { studentId, rate: amount };
+  target.extras ||= [];
+  target.extras.push(extra);
+  target.attendance ||= {};
+  target.attendance[studentId] = pendingAttendance();
+  return extra;
+}
+export function removeSupplementaryStudent(state, targetSessionId, studentId) {
+  const target = getSession(state, targetSessionId);
+  if (!target?.extras?.some(extra => extra.studentId === studentId)) fail('Không tìm thấy học sinh bổ trợ trong buổi học.');
+  if (target.attendance?.[studentId]?.status === 'present') fail('Cháu đã được điểm danh có mặt. Hãy sửa điểm danh trước khi bỏ khỏi buổi bổ trợ.');
+  if (sourceMakeups(state, target.id, studentId).length || (target.makeups || []).some(m => m.studentId === studentId)) fail('Học sinh đang liên kết với lịch học bù. Hãy xử lý lịch bù trước khi bỏ khỏi buổi.');
+  target.extras = target.extras.filter(extra => extra.studentId !== studentId);
+  delete target.attendance[studentId];
+}
+export function createSupplementarySession(state, options) {
+  if (!options || !state.classes.some(c => c.id === options.classId)) fail('Chọn lớp làm thông tin cho buổi bổ trợ.');
+  if (!isDate(options.date) || !TIME.test(options.start) || !TIME.test(options.end) || options.start >= options.end) fail('Ngày hoặc giờ buổi bổ trợ không hợp lệ.');
+  if (!Array.isArray(options.participants) || !options.participants.length) fail('Chọn ít nhất một học sinh cho buổi bổ trợ.');
+  if (options.title != null && (typeof options.title !== 'string' || options.title.length > 200)) fail('Tên buổi bổ trợ không hợp lệ.');
+  const ids = new Set(), extras = [];
+  for (const participant of options.participants) {
+    if (!participant || !getStudent(state, participant.studentId) || ids.has(participant.studentId)) fail('Học sinh bổ trợ không tồn tại hoặc bị chọn trùng.');
+    ids.add(participant.studentId);
+    const rate = participant.rate == null ? effectiveRate(state, participant.studentId) : participant.rate;
+    if (!isMoney(rate)) fail('Đơn giá buổi bổ trợ phải là số tiền không âm.');
+    extras.push({ studentId: participant.studentId, rate });
+  }
+  const session = { id: uid('botro'), kind: 'supplementary', title: options.title?.trim() || '', classId: options.classId, originalDate: options.date, date: options.date, start: options.start, end: options.end, status: 'scheduled', topic: String(options.topic || ''), homeworkAssigned: false, homework: '', attendance: Object.fromEntries(extras.map(extra => [extra.studentId, pendingAttendance()])), makeups: [], extras };
+  state.sessions.push(session);
+  state.sessions.sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
+  return session;
+}
 export function computeInvoice(state, studentId, month) {
   if (!getStudent(state, studentId) || !MONTH.test(month) || !isDate(month + '-01')) fail('Học sinh hoặc tháng không hợp lệ.');
   const lines = [];
@@ -136,16 +194,16 @@ export function computeInvoice(state, studentId, month) {
     const attendance = session.attendance?.[studentId];
     if (monthOf(session.date) !== month || session.status === 'cancelled' || attendance?.status !== 'present') continue;
     const makeup = (session.makeups || []).find(m => m.studentId === studentId);
-    const cls = state.classes.find(c => c.id === session.classId);
-    const amount = isMoney(attendance.rate) ? attendance.rate : effectiveRate(state, studentId, makeup?.sourceSessionId);
-    lines.push({ sessionId: session.id, date: session.date, label: `${cls?.name || 'Lớp học'}${makeup ? ' · Học bù' : ''}`, amount });
+    const extra = (session.extras || []).find(entry => entry.studentId === studentId);
+    const amount = isMoney(attendance.rate) ? attendance.rate : extra?.rate ?? effectiveRate(state, studentId, makeup?.sourceSessionId);
+    lines.push({ sessionId: session.id, date: session.date, label: `${sessionLabel(state, session)}${makeup ? ' · Học bù' : extra && !sessionIsSupplementary(session) ? ' · Học bổ trợ' : ''}`, amount });
   }
   lines.sort((a, b) => a.date.localeCompare(b.date) || a.sessionId.localeCompare(b.sessionId));
   return { studentId, month, lines, total: lines.reduce((sum, line) => sum + line.amount, 0) };
 }
 export function createInvoice(state, studentId, month) {
   const existing = state.invoices.find(i => i.studentId === studentId && i.month === month);
-  if (existing && (existing.notifiedAt || (existing.payments || []).length)) return existing;
+  if (existing && (existing.tuitionLocked || existing.notifiedAt || (existing.payments || []).length)) return existing;
   const computed = computeInvoice(state, studentId, month);
   if (existing) { preserveAdjustments(computed, existing); Object.assign(existing, computed); return existing; }
   const invoice = { id: uid('hocphi'), ...computed, notifiedAt: null, payments: [], createdAt: new Date().toISOString() };
@@ -165,8 +223,48 @@ export function reviseInvoice(state, invoiceId) {
   const computed = preserveAdjustments(computeInvoice(state, invoice.studentId, invoice.month), invoice);
   const received = (invoice.payments || []).reduce((sum, payment) => sum + payment.amount, 0);
   if (computed.total < received) fail('Học phí sau điều chỉnh thấp hơn số đã thu. Hãy xử lý khoản thu trước khi cập nhật phiếu.');
-  Object.assign(invoice, computed, { notifiedAt: null, revisedAt: new Date().toISOString() });
+  Object.assign(invoice, computed, { notifiedAt: null, tuitionLocked: false, revisedAt: new Date().toISOString() });
   return invoice;
+}
+/** Add a named, positive monthly fee without changing an existing tuition snapshot. */
+export function addInvoiceCharge(state, studentId, month, options) {
+  if (!getStudent(state, studentId) || !MONTH.test(month) || !isDate(month + '-01')) fail('Học sinh hoặc tháng không hợp lệ.');
+  const label = typeof options?.label === 'string' ? options.label.trim() : '';
+  if (!label || label.length > 1000) fail('Nhập tên khoản thu thêm (tối đa 1000 ký tự).');
+  if (!isMoney(options.amount) || options.amount === 0) fail('Khoản thu thêm phải là số tiền nguyên lớn hơn 0.');
+  const date = options.date || null;
+  if (date != null && (!isDate(date) || monthOf(date) !== month)) fail('Ngày khoản thu phải thuộc tháng học phí.');
+  const existing = state.invoices.find(invoice => invoice.studentId === studentId && invoice.month === month);
+  const baseTotal = existing ? existing.total : computeInvoice(state, studentId, month).total;
+  if (!isMoney(baseTotal + options.amount)) fail('Tổng học phí vượt giới hạn cho phép.');
+  const invoice = existing || createInvoice(state, studentId, month);
+  if (invoice.notifiedAt || invoice.payments.length) invoice.tuitionLocked = true;
+  invoice.lines.push({ id: uid('charge'), sessionId: null, kind: 'charge', date, label, amount: options.amount });
+  invoice.total += options.amount;
+  invoice.notifiedAt = null;
+  return invoice;
+}
+export function removeInvoiceCharge(state, invoiceId, lineId) {
+  const invoice = state.invoices.find(entry => entry.id === invoiceId);
+  const line = invoice?.lines.find(entry => entry.id === lineId && entry.kind === 'charge' && entry.sessionId == null);
+  if (!invoice || !line) fail('Không tìm thấy khoản thu thêm.');
+  const received = invoice.payments.reduce((sum, payment) => sum + payment.amount, 0);
+  const total = invoice.total - line.amount;
+  if (!isMoney(total) || total < received) fail('Không thể xóa khoản thu vì tổng còn lại thấp hơn số tiền đã nhận.');
+  if (invoice.notifiedAt || invoice.payments.length) invoice.tuitionLocked = true;
+  invoice.lines = invoice.lines.filter(entry => entry !== line);
+  invoice.total = total;
+  invoice.notifiedAt = null;
+  return invoice;
+}
+export function invoiceTotals(invoice) {
+  const result = { tuition: 0, charges: 0, adjustments: 0, total: invoice.total };
+  for (const line of invoice.lines || []) {
+    if (line.sessionId != null) result.tuition += line.amount;
+    else if (line.kind === 'charge') result.charges += line.amount;
+    else result.adjustments += line.amount;
+  }
+  return result;
 }
 export function invoiceBalance(invoice) { return invoice.total - (invoice.payments || []).reduce((sum, p) => sum + p.amount, 0); }
 export function recordPayment(invoice, amount, date = todayVN(), note = '') {
@@ -212,22 +310,37 @@ export function validateState(state) {
     if (!classIds.has(session.classId) || !isDate(session.date) || !isDate(session.originalDate)) fail('Lớp hoặc ngày của buổi học không hợp lệ.');
     if (!TIME.test(session.start) || !TIME.test(session.end) || session.start >= session.end) fail('Giờ của buổi học không hợp lệ.');
     if (!SESSION_STATUS.includes(session.status)) fail('Trạng thái buổi học không hợp lệ.');
-    const originalKey = session.classId + '|' + session.originalDate;
-    if (originalKeys.has(originalKey)) fail('Buổi học bị trùng ngày gốc.');
-    originalKeys.add(originalKey);
+    if (session.kind != null && !['regular', 'supplementary'].includes(session.kind)) fail('Loại buổi học không hợp lệ.');
+    if (session.title != null && (typeof session.title !== 'string' || session.title.length > 200)) fail('Tên buổi học không hợp lệ.');
+    if (!sessionIsSupplementary(session)) {
+      const originalKey = session.classId + '|' + session.originalDate;
+      if (originalKeys.has(originalKey)) fail('Buổi học bị trùng ngày gốc.');
+      originalKeys.add(originalKey);
+    }
+    if ((session.extras != null && !Array.isArray(session.extras)) || (sessionIsSupplementary(session) && !Array.isArray(session.extras))) fail('Danh sách học sinh bổ trợ không hợp lệ.');
+    const extraIds = new Set();
+    for (const extra of session.extras || []) {
+      if (!extra || !studentIds.has(extra.studentId) || extraIds.has(extra.studentId) || !isMoney(extra.rate)) fail('Học sinh hoặc đơn giá buổi bổ trợ không hợp lệ hay bị trùng.');
+      if (!sessionIsSupplementary(session) && getStudent(state, extra.studentId).classId === session.classId) fail('Học sinh bổ trợ đã thuộc lớp của buổi học thường.');
+      extraIds.add(extra.studentId);
+    }
     if (!session.attendance || typeof session.attendance !== 'object' || Array.isArray(session.attendance)) fail('Bảng điểm danh không hợp lệ.');
     for (const [studentId, attendance] of Object.entries(session.attendance)) {
       if (!studentIds.has(studentId) || !attendance || !ATTENDANCE.includes(attendance.status)) fail('Điểm danh chứa học sinh hoặc trạng thái không hợp lệ.');
+      if (sessionIsSupplementary(session) && !extraIds.has(studentId)) fail('Điểm danh buổi bổ trợ phải thuộc danh sách học sinh đã chọn.');
       if (attendance.rate != null && !isMoney(attendance.rate)) fail('Đơn giá điểm danh không hợp lệ.');
       if (attendance.status === 'present' && !isMoney(attendance.rate)) fail('Buổi có mặt phải lưu đơn giá tại thời điểm điểm danh.');
       if (attendance.submitted != null && typeof attendance.submitted !== 'boolean') fail('Trạng thái nộp bài không hợp lệ.');
       if (attendance.reviewed != null && typeof attendance.reviewed !== 'boolean') fail('Trạng thái nhận xét không hợp lệ.');
     }
+    for (const studentId of extraIds) if (!session.attendance[studentId]) fail('Thiếu điểm danh của học sinh bổ trợ.');
     if (!Array.isArray(session.makeups)) fail('Danh sách học bù không hợp lệ.');
+    if (sessionIsSupplementary(session) && session.makeups.length) fail('Buổi bổ trợ có danh sách riêng, không chứa liên kết học bù.');
     const rosterKeys = new Set();
     for (const makeup of session.makeups) {
       if (!makeup || !studentIds.has(makeup.studentId) || !sessionIds.has(makeup.sourceSessionId) || makeup.sourceSessionId === session.id) fail('Liên kết học bù không hợp lệ.');
       const source = getSession(state, makeup.sourceSessionId);
+      if (sessionIsSupplementary(source) || (source.extras || []).some(extra => extra.studentId === makeup.studentId) || extraIds.has(makeup.studentId)) fail('Buổi bổ trợ và học bù phải có liên kết riêng biệt.');
       const key = makeup.sourceSessionId + '|' + makeup.studentId;
       if (makeupKeys.has(key) || rosterKeys.has(makeup.studentId)) fail('Buổi nghỉ hoặc học sinh bị xếp học bù trùng.');
       makeupKeys.add(key); rosterKeys.add(makeup.studentId);
@@ -244,11 +357,18 @@ export function validateState(state) {
     if (invoiceKeys.has(key)) fail('Học phí tháng của học sinh bị trùng.');
     invoiceKeys.add(key);
     if (!Array.isArray(invoice.lines) || !Array.isArray(invoice.payments) || !isMoney(invoice.total)) fail('Chi tiết học phí không hợp lệ.');
-    const lineKeys = new Set();
+    if (invoice.tuitionLocked != null && typeof invoice.tuitionLocked !== 'boolean') fail('Trạng thái khóa học phí không hợp lệ.');
+    const lineKeys = new Set(), lineIds = new Set();
     for (const line of invoice.lines) {
       if (!line || typeof line.label !== 'string' || !line.label.trim() || line.label.length > 1000) fail('Nội dung học phí không hợp lệ.');
+      if (line.id != null) {
+        if (typeof line.id !== 'string' || !line.id || line.id.length > 150 || lineIds.has(line.id)) fail('Mã khoản thu bị trùng hoặc không hợp lệ.');
+        lineIds.add(line.id);
+      }
       if (line.sessionId == null) {
-        if (!Number.isSafeInteger(line.amount) || line.amount === 0 || line.date != null) fail('Khoản điều chỉnh học phí không hợp lệ.');
+        if (line.kind === 'charge') {
+          if (!line.id || !isMoney(line.amount) || line.amount === 0 || (line.date != null && (!isDate(line.date) || monthOf(line.date) !== invoice.month))) fail('Khoản thu thêm phải có mã, số tiền dương và ngày thuộc tháng học phí.');
+        } else if ((line.kind != null && line.kind !== 'adjustment') || !Number.isSafeInteger(line.amount) || line.amount === 0 || line.date != null) fail('Khoản điều chỉnh học phí không hợp lệ.');
       } else {
         if (!sessionIds.has(line.sessionId) || !isDate(line.date) || monthOf(line.date) !== invoice.month || !isMoney(line.amount) || lineKeys.has(line.sessionId)) fail('Buổi học trong phiếu học phí không hợp lệ hoặc bị trùng.');
         lineKeys.add(line.sessionId);

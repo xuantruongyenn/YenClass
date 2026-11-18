@@ -71,3 +71,9 @@ Nút **Xóa lớp** nằm trên thẻ lớp hoặc trong form chỉnh sửa. V�
 - Mục đã có lịch học, điểm danh, liên kết học bù/phụ đạo hoặc phiếu thu chuyển sang **Đã lưu trữ**, có nút **Khôi phục**. Lịch sử và toàn bộ phiếu, thông báo, khoản đã đóng/công nợ được giữ nguyên. Mục Học phí vẫn hiển thị cháu có phiếu hoặc buổi đã học trong tháng.
 - Ngừng tạo lịch mới; hủy các ca trống sau hôm nay phù hợp, ngừng đưa cháu vào danh sách chờ điểm danh tương lai. Các buổi đã đổi riêng hoặc có ghi nhận được giữ để kiểm tra. Lưu trữ lớp chính không tự xóa học sinh hay lớp phụ đạo.
 - Khôi phục mở lại các ca trống tương lai do thao tác lưu trữ đã hủy. Buổi hủy thủ công được giữ nguyên; dùng **Tạo lịch tháng** để bổ sung lịch còn thiếu.
+
+## Giao diện điện thoại
+
+Bốn chỉ số tổng quan luôn xếp 2×2, lịch sắp tới thành các hàng gọn. Tiêu đề phần có chữ đậm và nền phân cách; nội dung, nút và khoảng cách thu gọn trên mobile, ô nhập giữ cỡ 16px để dễ nhập và tránh phóng to khi chạm trên iPhone. Danh sách học sinh và học phí chuyển thành thẻ có nhãn từng thông tin.
+
+Lịch tháng trên điện thoại vừa đủ 7 cột, hiển thị ngày, dấu màu lớp và số buổi. Chạm một ngày để xem danh sách buổi học đầy đủ bên dưới, rồi mở buổi để điểm danh như thường lệ. Trên máy tính vẫn hiện tên lớp và giờ ngay trong ô lịch.

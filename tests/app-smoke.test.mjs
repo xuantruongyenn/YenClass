@@ -259,3 +259,18 @@ test('delete confirmations archive referenced classes and pupils, expose restore
  env.app.go('classes');assert.doesNotMatch(appHTML(env),/<h2>Lớp A<\/h2>/);await env.click({action:'archive-tab',kind:'classes',value:'archived'});assert.match(appHTML(env),/<h2>Lớp A<\/h2>/);assert.match(appHTML(env),/Khôi phục/);
  env.app.go('tuition');assert.match(appHTML(env),/Cháu An/);assert.match(appHTML(env),/Đã thông báo/);assert.equal(model.invoiceBalance(env.app.getState().invoices[0]),80000);assert.equal(JSON.stringify(env.app.getState().invoices[0]),before);
 });
+
+test('compact calendar selects a day, follows class filters and remains read-only across months and list view',async()=>{
+ const state=tutoringFixture(),env=await boot(state),before=JSON.stringify(env.app.getState());env.app.go('calendar');
+ const agenda=()=>appHTML(env).split('<div class="mobile-day-agenda">')[1]||'';
+ assert.equal((appHTML(env).match(/class="mobile-day"/g)||[]).length,42);
+ await env.click({action:'calendar-day',value:'2026-11-20'});
+ assert.match(agenda(),/Thứ Sáu, 20\/11|Thứ sáu, 20\/11|thứ sáu, 20\/11/);assert.match(agenda(),/Lớp B/);assert.doesNotMatch(agenda(),/Lớp A/);
+ assert.match(appHTML(env),/data-value="2026-11-20"[^>]+aria-pressed="true"/);
+ await env.change('class-filter','class_a');assert.match(agenda(),/Ngày này chưa có buổi học/);
+ await env.click({action:'calendar-day',value:'2026-11-24'});assert.match(agenda(),/Lớp A/);assert.doesNotMatch(agenda(),/Lớp B/);
+ const lesson=state.sessions.find(s=>s.classId==='class_a'&&s.date==='2026-11-24');await env.click({action:'session-open',id:lesson.id});assert.match(panelHTML(env),/Điểm danh/);
+ env.app.setMonth('2026-12');env.app.render();assert.match(agenda(),/01\/12/);assert.match(agenda(),/Ngày này chưa có buổi học/);
+ await env.click({action:'calendar-list'});assert.match(appHTML(env),/Chưa có buổi học trong tháng/);
+ assert.equal(JSON.stringify(env.app.getState()),before);assert.equal(env.requests.filter(r=>r.options.method==='PUT').length,0);
+});

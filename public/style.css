@@ -570,3 +570,231 @@ td.charge-line-controls .actions { gap: 8px; }
 .class-card-actions{flex-wrap:wrap;gap:8px}
 .class-fee:has(.schedule-line){display:block}
 @media(max-width:480px){.weekday-slot{align-items:flex-start;flex-direction:column;gap:4px}.slot-times{width:100%}.slot-times label{flex:1}.slot-times input{width:100%;box-sizing:border-box}.schedule-line{flex-wrap:wrap;gap:4px 12px}.toolbar>.tabs{flex-shrink:0}}
+
+/* Compact phone layout: retain readable inputs, tighten the surrounding UI. */
+.mobile-day, .mobile-day-agenda, .weekday-short { display: none; }
+@media screen and (max-width: 760px) {
+  :root {
+    --font-body: .9375rem;
+    --font-label: .875rem;
+    --font-meta: .8125rem;
+    --font-small: .75rem;
+    --font-section: 1.0625rem;
+    --font-heading: 1.1875rem;
+    --font-title: 1.5rem;
+    --font-stat: 1.5rem;
+  }
+  body { line-height: 1.5; }
+  .main { padding: 0 12px 22px; }
+  .topbar { min-height: 60px; }
+  .topbar .user-avatar { display: none; }
+  .page-head { margin: 18px 0 16px; gap: 12px; }
+  .eyebrow { font-size: .6875rem; letter-spacing: .6px; margin-bottom: 5px; }
+  .page-title { line-height: 1.3; font-weight: 750; margin-bottom: 6px; }
+  .page-subtitle { font-size: .8125rem; line-height: 1.5; }
+  .page-head > .actions { gap: 8px; }
+  .page-head > .actions .btn { flex: 1 1 115px; }
+  .btn, .btn.small { min-height: 40px; padding: 7px 10px; font-size: .8125rem; line-height: 1.4; }
+  .icon-btn { width: 40px; min-width: 40px; height: 40px; }
+  .actions { gap: 8px; }
+  .section-head { gap: 8px; margin-bottom: 12px; align-items: center; }
+  .date-heading { font-size: .75rem; }
+  .month-control { gap: 6px; }
+  .month-control strong { font-size: .875rem; }
+  .tabs { gap: 2px; padding: 3px; }
+  .tab { min-height: 38px; padding: 7px 10px; font-size: .8125rem; }
+  .card { border-radius: 9px; }
+  .card-head { padding: 12px 14px; gap: 6px 10px; align-items: center; background: #f8fafb; }
+  .card-head > div { flex: 1 1 140px; }
+  .card-head > .btn { width: auto; align-self: center; padding: 6px 8px; }
+  .card-title, .section-head h2, .section-head h3 { font-weight: 750; color: #183d49; line-height: 1.4; }
+  .card-subtitle { margin-top: 3px; font-size: .75rem; line-height: 1.4; }
+  .card-body, .padded { padding: 14px; line-height: 1.55; }
+  .card-footer, .table-footer { padding: 10px 14px; font-size: .75rem; }
+  .card > .toolbar { padding: 12px; gap: 10px; }
+  .toolbar { gap: 10px; margin-bottom: 12px; }
+  .toolbar .actions { gap: 8px; }
+  .select, .search { min-height: 42px; }
+  .select { min-width: 0; width: 100%; padding: 7px 28px 7px 10px; }
+  .search input, .select, .field input, .field select, .field textarea, .participant-rate input, .slot-times input { font-size: 16px; }
+  .search input { padding: 8px 0; }
+  .stats-grid.overview-stats { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; margin-bottom: 16px; }
+  .stat-card { padding: 12px; border-radius: 9px; }
+  .stat-top { gap: 6px; min-height: 0; margin-bottom: 8px; }
+  .stat-label { color: #425e6a; font-weight: 650; font-size: .8125rem; line-height: 1.35; margin-bottom: 0; }
+  .overview-stats .stat-label { min-height: 2.7em; }
+  .stat-icon { width: 26px; height: 26px; border-radius: 7px; }
+  .stat-icon svg { width: 15px; height: 15px; }
+  .stat-value { font-weight: 750; line-height: 1.2; margin-bottom: 5px; letter-spacing: -.5px; }
+  .stat-value.is-money { font-size: clamp(1rem,4.1vw,1.125rem); min-height: 1.8rem; display: flex; align-items: center; }
+  .stat-note { font-size: .75rem; line-height: 1.4; }
+  .stats-grid.tuition-stats { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; margin-bottom: 14px; }
+  .tuition-stats .stat-card:last-child { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 4px 12px; }
+  .tuition-stats .stat-card:last-child .stat-label { min-height: 0; margin: 0; }
+  .tuition-stats .stat-card:last-child .stat-note { grid-column: 1 / -1; }
+  .tuition-stats .stat-card { padding: 10px 8px; }
+  .tuition-stats .stat-label { min-height: 2.7em; margin-bottom: 8px; font-size: .75rem; }
+  .tuition-stats .stat-value { font-size: clamp(1rem,4.1vw,1.125rem); overflow-wrap: anywhere; }
+  .tuition-stats .stat-note { font-size: .6875rem; }
+  .grid-main { gap: 14px; margin-bottom: 14px; }
+  .grid-main > div > .card + .card { margin-top: 14px; }
+  .session-list { padding: 0 12px; }
+  .session-card { grid-template-columns: 58px minmax(0,1fr); gap: 8px 10px; padding: 12px 0; }
+  .session-date { width: 58px; min-width: 58px; min-height: 58px; padding: 6px 4px; gap: 1px; }
+  .session-date strong { font-size: .9375rem; font-weight: 700; }
+  .session-date span { font-size: .75rem; }
+  .session-title { font-weight: 700; font-size: .9375rem; line-height: 1.4; gap: 4px; margin-bottom: 4px; }
+  .session-meta { font-size: .75rem; line-height: 1.45; gap: 4px; }
+  .session-card > .btn { width: auto; min-height: 36px; }
+  .badge { font-size: .6875rem; padding: 2px 6px; line-height: 1.5; }
+  .task-list { padding: 0 14px; }
+  .task-item { padding: 12px 0; gap: 10px; }
+  .task-item strong { font-size: .875rem; line-height: 1.4; margin-bottom: 3px; font-weight: 650; }
+  .task-item small { font-size: .75rem; line-height: 1.4; }
+  .upcoming-grid { grid-template-columns: 1fr; padding: 0 14px; gap: 0; }
+  .upcoming-card { display: grid; grid-template-columns: minmax(0,1fr) auto; column-gap: 10px; row-gap: 3px; padding: 12px 0 12px 12px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; box-shadow: none; }
+  .upcoming-card:last-child { border-bottom: 0; }
+  .upcoming-card::before { top: 14px; bottom: 14px; width: 3px; }
+  .upcoming-date { grid-column: 1; grid-row: 1; justify-content: flex-start; gap: 6px; font-size: .75rem; line-height: 1.4; margin: 0; }
+  .upcoming-card h3 { grid-column: 1; grid-row: 2; font-size: .9375rem; line-height: 1.4; font-weight: 700; margin: 0; }
+  .upcoming-card p { grid-column: 1; grid-row: 3; font-size: .8125rem; line-height: 1.4; margin: 0; }
+  .upcoming-card p svg { width: 14px; height: 14px; }
+  .upcoming-bottom { grid-column: 2; grid-row: 1 / 4; flex-direction: column; align-items: flex-end; justify-content: space-between; font-size: .75rem; }
+  .upcoming-bottom svg { width: 16px; height: 16px; }
+  .banner { padding: 12px; gap: 10px; font-size: .8125rem; line-height: 1.5; }
+  .page-content > .banner { margin-top: 14px; }
+  .page-content > .banner + .page-head { margin-top: 16px; }
+  .empty-state { padding: 22px 14px; font-size: .8125rem; line-height: 1.5; }
+  .empty-state h3 { font-weight: 700; margin-bottom: 6px; }
+  .empty-state svg { width: 28px; height: 28px; margin-bottom: 10px; }
+  .notice { padding: 12px 14px; font-size: .8125rem; line-height: 1.55; }
+  .page-content > .notice { margin-top: 14px; gap: 8px; }
+  .footnote { font-size: .75rem; line-height: 1.5; margin-top: 12px; }
+  .class-grid { grid-template-columns: 1fr; gap: 14px; }
+  .class-card { padding: 16px; }
+  .class-card h2 { font-size: 1.125rem; font-weight: 750; margin: 14px 0 6px; }
+  .class-card p { line-height: 1.5; margin-bottom: 12px; font-size: .875rem; }
+  .class-schedule { margin: 12px 0; font-size: .8125rem; line-height: 1.6; }
+  .schedule-line, .schedule-line strong { font-size: .875rem; line-height: 1.4; }
+  .schedule-line { margin-top: 6px; }
+  .class-fee { padding: 12px 0; flex-direction: row; align-items: baseline; }
+  .class-fee strong { font-size: 1rem; }
+  .class-card-actions { padding-top: 12px; gap: 6px; }
+  .class-card-actions .btn { flex: 1 1 auto; }
+  .avatar { width: 34px; height: 34px; }
+  .name-cell { gap: 9px; }
+  .student-name-button { min-height: 36px; padding: 3px 0; font-size: .9375rem; }
+  .name-cell small { font-size: .75rem; line-height: 1.4; }
+  .student-weekly-note { min-width: 0; font-size: .75rem; }
+  .mobile-records, .mobile-records tbody { display: block; width: 100%; white-space: normal; }
+  .mobile-records thead { display: none; }
+  .mobile-records tbody tr { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px 14px; padding: 14px; border-bottom: 1px solid var(--line); }
+  .mobile-records tbody tr:last-child { border-bottom: 0; }
+  .mobile-records td, .mobile-records td:first-child, .mobile-records td:last-child { display: block; min-width: 0; padding: 0; border: 0; font-size: .875rem; line-height: 1.45; white-space: normal; overflow-wrap: anywhere; }
+  .mobile-records td[data-label]::before { content: attr(data-label); display: block; font-size: .6875rem; line-height: 1.4; font-weight: 650; color: #617985; margin-bottom: 3px; }
+  .mobile-records .record-identity, .mobile-records .record-actions { grid-column: 1 / -1; }
+  .mobile-records .record-identity { padding-bottom: 9px; border-bottom: 1px solid #edf2f4; }
+  .mobile-records .record-actions { padding-top: 2px; }
+  .mobile-records .record-actions .btn { width: 100%; }
+  .mobile-records .record-identity .student-name-button { font-weight: 750; }
+  .mobile-records td small, .mobile-records td > strong { font-size: .75rem; line-height: 1.45; margin-top: 3px; }
+  .fee-tabs { flex-wrap: wrap; overflow: visible; width: 100%; }
+  .fee-tabs .tab { flex: 1 1 auto; white-space: normal; }
+  .drawer-head { padding: 15px 14px 12px; gap: 10px; }
+  .drawer-head h2 { font-size: 1.1875rem; font-weight: 750; line-height: 1.35; margin-bottom: 4px; }
+  .drawer-head p { font-size: .8125rem; line-height: 1.45; }
+  .drawer-body { padding: 14px; line-height: 1.55; }
+  .drawer-body > h3, .notes-form h3 { font-weight: 750; margin-bottom: 12px; }
+  .drawer-body .tabs { margin-bottom: 14px; }
+  .drawer-body > .notice { margin: 14px 0; }
+  .drawer-body > .section-head { margin-top: 16px; }
+  .drawer-footer { padding: 12px 14px; }
+  .field { gap: 6px; margin-bottom: 14px; }
+  .field > span:first-child { font-size: .8125rem; font-weight: 650; }
+  .field input, .field select, .field textarea { min-height: 44px; padding: 8px 10px; line-height: 1.5; }
+  .field textarea { min-height: 90px; }
+  .form-grid { grid-template-columns: 1fr; gap: 0; }
+  .check-label { margin: 10px 0; line-height: 1.5; }
+  .check-group { gap: 6px; }
+  .check-group label { padding: 7px 9px; min-height: 42px; }
+  .detail-grid { gap: 10px; padding: 12px; margin-bottom: 16px; }
+  .notes-form { padding: 14px; }
+  .roster-list { margin-bottom: 18px; }
+  .roster-row { min-height: 0; padding: 12px 0; gap: 8px; }
+  .roster-row .attendance-btn { min-height: 42px; font-size: .8125rem; padding: 8px 5px; }
+  .homework-row { padding: 12px 0; min-height: 0; gap: 6px; }
+  .homework-controls { gap: 0 14px; }
+  .homework-controls label { font-size: .875rem; min-height: 40px; }
+  .quick-actions { gap: 8px; padding: 12px 14px; }
+  .quick-actions > button, .quick-actions > a { min-height: 40px; font-size: .8125rem; }
+  .drawer-body > .quick-actions { gap: 8px; padding: 10px 0 16px; }
+  .drawer-body > .quick-actions > .btn { flex: 1 1 125px; width: auto; padding: 8px 10px; }
+  .payment-summary { padding: 14px; gap: 6px; margin-bottom: 16px; }
+  .payment-summary > strong { font-size: 1.5rem; font-weight: 750; }
+  .invoice-breakdown > li { padding: 5px 0; }
+  .payment-line { padding: 12px 0; margin-bottom: 10px; gap: 8px; }
+  .message-preview { padding: 12px; font-size: 16px; line-height: 1.6; }
+  .weekly-plan-list, .student-session-list { gap: 12px; margin: 14px 0; }
+  .weekly-plan-card, .student-session-card { padding: 14px; }
+  .weekly-plan-card .btn { width: auto; margin-top: 5px; }
+  .weekly-plan-card h3, .student-session-card h4 { font-weight: 750; }
+  .weekly-plan-card ul { margin: 10px 0; }
+  .weekly-plan-card li { padding: 6px 0; }
+  .student-month-toolbar { gap: 10px; margin-bottom: 14px; }
+  .student-attendance-stats { gap: 8px; margin-bottom: 14px; }
+  .student-attendance-stats > div { padding: 10px 8px; }
+  .student-attendance-stats strong { font-size: 1.25rem; }
+  .student-attendance-stats span { font-size: .75rem; }
+  .student-session-card p { margin: 6px 0; }
+  .student-session-tabs { margin: 14px 0; }
+  .picker-heading { gap: 6px; margin: 16px 0 10px; }
+  .student-picker { margin-bottom: 14px; }
+  .student-option { padding: 10px 12px; gap: 8px; }
+  .participant-rate { gap: 8px; }
+  .participant-rate input { min-height: 44px; padding: 7px 10px; }
+  .rate-hint { line-height: 1.5; margin: 8px 0 12px; }
+  .weekday-slots { gap: 7px; margin-top: 4px; }
+  .weekday-slot { padding: 9px; gap: 6px; }
+  .weekday-slot:not(:has(.day-choice input:checked)) .slot-times { display: none; }
+  .day-choice { min-height: 36px; font-size: .875rem; }
+  .slot-times { gap: 8px; }
+  .slot-times label { font-size: .75rem; }
+  .guide-list { padding: 0 14px; }
+  .guide-list > div { padding: 14px 0; gap: 12px; }
+  .guide-list strong { font-weight: 700; margin-bottom: 5px; }
+  .guide-list p { font-size: .875rem; line-height: 1.55; }
+  hr { margin: 16px 0; }
+  .mt-24 { margin-top: 18px !important; }
+  /* Calendar uses seven shrinkable columns, with a separate readable day agenda. */
+  .card.calendar-section { overflow: hidden; }
+  .calendar-grid { min-width: 0; width: 100%; grid-template-columns: repeat(7,minmax(0,1fr)); }
+  .calendar-grid > .weekday { padding: 9px 0; font-size: .75rem; font-weight: 700; }
+  .weekday-full, .day-cell > .day-number, .day-cell > .calendar-event { display: none; }
+  .weekday-short { display: inline; }
+  .day-cell { min-height: 72px; padding: 0; }
+  .mobile-day { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 3px; width: 100%; min-width: 0; height: 100%; min-height: 72px; border: 0; padding: 6px 1px; background: transparent; border-radius: 0; line-height: 1; }
+  .mobile-day-number { display: grid; place-items: center; width: 25px; height: 25px; font-size: .8125rem; font-weight: 650; border-radius: 50%; }
+  .today .mobile-day-number { background: var(--teal); color: #fff; }
+  .day-cell.selected { background: #e2f2ef; box-shadow: inset 0 0 0 2px #087e8b; }
+  .selected .mobile-day-number { color: var(--teal-dark); font-weight: 800; }
+  .selected.today .mobile-day-number { color: #fff; }
+  .outside .mobile-day { opacity: .45; }
+  .calendar-dots { display: flex; align-items: center; justify-content: center; gap: 3px; min-height: 5px; }
+  .calendar-dots i { width: 5px; height: 5px; background: var(--event-color); border-radius: 50%; }
+  .calendar-dots i.cancelled { background: #99a9b0; }
+  .mobile-day-count { color: #52727b; font-size: .625rem; line-height: 1.3; min-height: 13px; white-space: nowrap; }
+  .mobile-day-agenda { display: block; border-top: 1px solid var(--line); }
+  .calendar-help { font-size: .75rem; color: var(--muted); padding: 10px 12px; margin: 0; }
+  .mobile-day-agenda .card-head { border-top: 1px solid var(--line); }
+  .calendar-section .toolbar > .actions { flex-wrap: nowrap; }
+  .calendar-section .toolbar .select { flex: 1 1 0; width: 0; }
+  .calendar-section .toolbar .tabs { flex: 0 0 auto; }
+}
+@media screen and (max-width: 380px) {
+  .overview-stats .stat-icon { display: none; }
+  .overview-stats .stat-label { min-height: 0; }
+  .overview-stats .stat-top { min-height: 35px; }
+  .card-head > .btn { font-size: .75rem; }
+  .tuition-stats .stat-note { line-height: 1.3; }
+  .day-cell, .mobile-day { min-height: 68px; }
+}

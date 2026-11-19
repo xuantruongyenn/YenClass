@@ -1,4 +1,5 @@
 import { emptyState, validateState } from '../public/model.js';
+import {createBookStore} from './relational.js';
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const securityHeaders = {
@@ -14,9 +15,9 @@ function json(body, status = 200) {
   });
 }
 
-async function readBody(request) {
-  if (Number(request.headers.get('content-length')) > MAX_BODY_BYTES) {
-    throw Object.assign(new Error('Dữ liệu quá lớn (tối đa 2 MB).'), { status: 413 });
+async function readBody(request,limit=MAX_BODY_BYTES) {
+  if (Number(request.headers.get('content-length')) > limit) {
+    throw Object.assign(new Error('Phần dữ liệu gửi lên quá lớn. Hãy tải lại trang để dùng cách lưu mới.'), { status: 413 });
   }
   const reader = request.body?.getReader();
   if (!reader) throw Object.assign(new Error('Thiếu dữ liệu cần lưu.'), { status: 400 });
@@ -28,9 +29,9 @@ async function readBody(request) {
       const { value, done } = await reader.read();
       if (done) break;
       total += value.byteLength;
-      if (total > MAX_BODY_BYTES) {
+      if (total > limit) {
         await reader.cancel();
-        throw Object.assign(new Error('Dữ liệu quá lớn (tối đa 2 MB).'), { status: 413 });
+        throw Object.assign(new Error('Phần dữ liệu gửi lên quá lớn. Hãy tải lại trang để dùng cách lưu mới.'), { status: 413 });
       }
       text += decoder.decode(value, { stream: true });
     }
@@ -44,9 +45,10 @@ async function readBody(request) {
   }
 }
 
-export function createWorker(assets, {stateId = 'classroom'} = {}) {
+export function createWorker(assets, {stateId = 'classroom',storage='legacy'} = {}) {
   return {
-    forState(id) { return createWorker(assets, {stateId:id}); },
+    forState(id) { return createWorker(assets, {stateId:id,storage}); },
+    bookStore(DB) { return createBookStore(DB,storage); },
     async fetch(request, env) {
       const url = new URL(request.url);
       if (url.pathname === '/api/health') {
@@ -54,58 +56,45 @@ export function createWorker(assets, {stateId = 'classroom'} = {}) {
         if (!env?.DB) return json({ ok: false }, 503);
         try {
           await env.DB.prepare('SELECT revision FROM app_state LIMIT 1').bind().first();
+          if(storage==='auto')await env.DB.prepare('SELECT revision FROM classroom_books LIMIT 1').bind().first();
           return json({ ok: true, storage: 'ready' });
         } catch {
           return json({ ok: false }, 503);
         }
       }
-      if (url.pathname === '/api/state') {
-        if (!request.headers.get('oai-authenticated-user-id')) {
-          return json({ error: 'Vui lòng đăng nhập để mở sổ lớp học.' }, 401);
+      if (url.pathname==='/api/state'||url.pathname.startsWith('/api/state/')) {
+        if(!request.headers.get('oai-authenticated-user-id'))return json({error:'Vui lòng đăng nhập để mở sổ lớp học.'},401);
+        if(!env?.DB)return json({error:'Chưa kết nối được cơ sở dữ liệu.'},503);
+        const path=url.pathname,method=request.method;
+        if(!['GET','PUT','PATCH','POST','DELETE'].includes(method))return json({error:'Phương thức không được hỗ trợ.'},405);
+        if(method!=='GET'){
+          if(request.headers.get('origin')!==url.origin)return json({error:'Yêu cầu lưu không hợp lệ. Hãy tải lại ứng dụng.'},403);
+          if(!request.headers.get('content-type')?.toLowerCase().startsWith('application/json'))return json({error:'Dữ liệu cần được gửi dưới dạng JSON.'},415);
         }
-        if (!['GET', 'PUT'].includes(request.method)) {
-          return json({ error: 'Phương thức không được hỗ trợ.' }, 405);
-        }
-        if (!env?.DB) {
-          return json({ error: 'Chưa kết nối được cơ sở dữ liệu. Vui lòng thử lại sau.' }, 503);
-        }
-        if (request.method === 'PUT') {
-          if (request.headers.get('origin') !== url.origin) {
-            return json({ error: 'Yêu cầu lưu không hợp lệ. Hãy tải lại ứng dụng.' }, 403);
+        const store=createBookStore(env.DB,storage);
+        try{
+          if(path==='/api/state'&&method==='GET'){
+            if(url.searchParams.get('paged')==='1')return json(await store.manifest(stateId));
+            const data=await store.read(stateId);
+            if(data.storage==='relational'&&new TextEncoder().encode(JSON.stringify(data.state)).byteLength>1800000)return json({error:'Sổ lớp đã lớn. Hãy tải lại trang để đọc dữ liệu theo từng phần.',code:'client_upgrade_required'},426);
+            return json({state:data.state,revision:data.revision,updatedAt:data.updatedAt,...(data.storage==='relational'?{storage:data.storage}:{})});
           }
-          if (!request.headers.get('content-type')?.toLowerCase().startsWith('application/json')) {
-            return json({ error: 'Dữ liệu cần được gửi dưới dạng JSON.' }, 415);
+          if(path==='/api/state/parts'&&method==='GET')return json(await store.page(stateId,Number(url.searchParams.get('revision')),Number(url.searchParams.get('offset'))));
+          if(path==='/api/state'&&['PUT','PATCH'].includes(method)){
+            const body=await readBody(request,method==='PUT'?MAX_BODY_BYTES:1024*1024);
+            if(!Number.isSafeInteger(body?.revision)||body.revision<0||body.revision>=Number.MAX_SAFE_INTEGER)return json({error:'Phiên bản dữ liệu không hợp lệ.'},400);
+            if(method==='PUT'){try{validateState(body.state);}catch(error){return json({error:error.message},400);}const result=await store.replace(stateId,body.state,body.revision);return json({...result,...(result.storage==='legacy'?{state:body.state}:{})});}
+            return json(await store.commit(stateId,body.revision,body.root,body.changes));
           }
-        }
-        try {
-          if (request.method === 'GET') {
-            const row = await env.DB.prepare('SELECT data, revision, updated_at FROM app_state WHERE id = ?').bind(stateId).first();
-            return json({ state: row ? JSON.parse(row.data) : null, revision: row?.revision ?? 0, updatedAt: row?.updated_at ?? null });
-          }
-          const body = await readBody(request);
-          if (!body || !Number.isSafeInteger(body.revision) || body.revision < 0 || body.revision >= Number.MAX_SAFE_INTEGER) {
-            return json({ error: 'Phiên bản dữ liệu không hợp lệ.' }, 400);
-          }
-          try { validateState(body.state); }
-          catch (error) { return json({ error: error.message || 'Dữ liệu lớp học không hợp lệ.' }, 400); }
-          const serialized = JSON.stringify(body.state);
-          const updatedAt = new Date().toISOString();
-          const revision = body.revision + 1;
-          let result;
-          if (body.revision === 0) {
-            result = await env.DB.prepare('INSERT OR IGNORE INTO app_state (id, data, revision, updated_at) VALUES (?, ?, ?, ?)').bind(stateId, serialized, revision, updatedAt).run();
-          } else {
-            result = await env.DB.prepare('UPDATE app_state SET data = ?, revision = ?, updated_at = ? WHERE id = ? AND revision = ?').bind(serialized, revision, updatedAt, stateId, body.revision).run();
-          }
-          if (!result.meta?.changes) {
-            const current = await env.DB.prepare('SELECT revision, updated_at FROM app_state WHERE id = ?').bind(stateId).first();
-            return json({ error: 'Dữ liệu vừa được thay đổi ở một cửa sổ khác. Hãy tải bản mới trước khi tiếp tục.', revision: current?.revision ?? 0, updatedAt: current?.updated_at ?? null }, 409);
-          }
-          return json({ state: body.state, revision, updatedAt });
-        } catch (error) {
-          if (error.status) return json({ error: error.message }, error.status);
-          console.error('Classroom state request failed', error?.name || 'Error');
-          return json({ error: 'Chưa lưu được lên máy chủ. Dữ liệu chưa được xác nhận; vui lòng thử lại.' }, 500);
+          if(path==='/api/state/uploads'&&method==='POST')return json(await store.beginUpload(stateId,await readBody(request,1024*1024)),201);
+          const match=path.match(/^\/api\/state\/uploads\/([a-f0-9-]{36})(?:\/(commit|parts\/(\d+)))?$/);
+          if(match){const id=match[1];if(method==='DELETE'&&!match[2])return json(await store.cancelUpload(stateId,id));if(method==='PUT'&&match[3]!=null)return json(await store.uploadPart(stateId,id,Number(match[3]),await readBody(request,1024*1024)));if(method==='POST'&&match[2]==='commit')return json(await store.finishUpload(stateId,id));}
+          return json({error:'Không tìm thấy chức năng lưu dữ liệu.'},405);
+        }catch(error){
+          if(error.status)return json({error:error.message,...(error.code?{code:error.code}:{})},error.status);
+          if(/book_migrated_refresh_required/.test(error.message||''))return json({error:'Ứng dụng vừa cập nhật cách lưu. Hãy tải lại trang trước khi lưu tiếp.',code:'client_upgrade_required'},409);
+          if(/constraint|SQLITE_CONSTRAINT/i.test(error.message||''))return json({error:'Dữ liệu có liên kết không hợp lệ hoặc bị trùng. Chưa lưu thay đổi.'},400);
+          console.error(JSON.stringify({event:'book_storage_failed',type:error.name||'Error'}));return json({error:'Chưa lưu được lên máy chủ. Hãy tải lại trang và thử lại.'},503);
         }
       }
       if (url.pathname.startsWith('/api/')) return json({ error: 'Không tìm thấy chức năng này.' }, 404);

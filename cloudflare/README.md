@@ -45,7 +45,7 @@ Chờ Pages xác nhận hostname và chứng chỉ HTTPS. Không chỉ tạo CNA
 
 Trước khi triển khai mã có demo, kiểm tra `PRAGMA table_info(auth_users)`. Nếu chưa có `role`, áp dụng `migrations/002-demo-role.sql` đúng một lần. Không chạy lại bước khởi tạo hoặc thay thông tin tài khoản owner. Thêm user `demo`, role `demo`, `must_change_password=0` bằng cùng quy trình tạo salt và verifier trong `auth.js`. Mật khẩu demo công khai ghi trong README chính và trang đăng nhập; mật khẩu owner luôn riêng tư.
 
-Sandbox dùng khóa `demo:<hash của token phiên>` trong `app_state`; khóa sổ thật gốc vẫn là `classroom`, các sổ thật mới dùng `teacher:<account id>`. Server chọn khóa từ phiên đã xác thực, không nhận khóa từ client. Reset giữ revision tăng dần để chặn các lần ghi cũ. Chạy `npm test` và build trước khi deploy; kiểm tra hai phiên demo độc lập và revision sổ thật không đổi.
+Sandbox dùng khóa `demo:<hash của token phiên>` theo khóa sổ; khóa sổ thật gốc vẫn là `classroom`, các sổ thật mới dùng `teacher:<account id>`. Server chọn khóa từ phiên đã xác thực, không nhận khóa từ client. Reset giữ revision tăng dần để chặn các lần ghi cũ. Chạy `npm test` và build trước khi deploy; kiểm tra hai phiên demo độc lập và revision sổ thật không đổi.
 
 
 ## Nhiều tài khoản giáo viên
@@ -60,3 +60,20 @@ Sandbox dùng khóa `demo:<hash của token phiên>` trong `app_state`; khóa s�
 - Đăng ký giới hạn 5 lượt/IP/giờ và 100 lượt tổng/giờ, tách bộ đếm khỏi đăng nhập. Mật khẩu được dẫn xuất trong trình duyệt như luồng đăng nhập; server lưu verifier có salt riêng. Chưa có khôi phục mật khẩu qua email; chủ Cloudflare có thể hỗ trợ đặt lại bằng quy trình quản trị.
 
 Trước rollout, sao lưu sổ `classroom` ngay trong D1 bằng một khóa backup riêng. Sau rollout kiểm tra dữ liệu và revision gốc không đổi, hai tài khoản mới không đọc/ghi lẫn nhau, tab cũ bị chặn và URL bản cũ không nhận cookie mới. Không di chuyển, tái tạo hoặc nhập đè sổ gốc khi bật đăng ký.
+
+
+## Lưu trữ theo bảng và chuyển dữ liệu cũ
+
+1. Áp dụng migration cộng thêm `migrations/004-relational-books.sql`. Không xóa `app_state` và không chạy lại bước tạo tài khoản gốc.
+2. Chạy toàn bộ kiểm tra, build và deploy bản hỗ trợ `storage: auto`. Sổ cũ chưa chuyển tiếp tục đọc/lưu qua `app_state`; sổ mới được tạo theo bảng ngay. Bản Sites vẫn dùng `storage: legacy`.
+3. Với token D1 đúng tài khoản, chạy `node scripts/migrate-relational.mjs --dry-run` rồi bỏ `--dry-run` để chuyển. Quy trình có thể chạy lại: bỏ qua sổ đã `ready=1`. Chỉ chuyển `classroom` và `teacher:*`; demo cũ dùng tiếp tới lúc hết phiên, lần đăng nhập demo mới dùng các bảng mới.
+4. Mỗi sổ được chụp nguyên bản vào `legacy_book_snapshots`, sao chép vào các bảng với `ready=0`, đối chiếu đầy đủ JSON dựng lại từ bảng và từ cache. Chỉ đặt `ready=1` nếu cả hai khớp tuyệt đối và dữ liệu gốc vẫn đúng revision/nội dung lúc chụp. Nếu có người lưu trong lúc chuyển, tạo bản chụp revision mới và thử lại. Lỗi giữa chừng để nguyên sổ cũ hoạt động.
+5. Trigger chặn phiên bản triển khai cũ ghi đè/xóa/chèn vào dòng `app_state` đã chuyển. Dòng cũ giữ nguyên để đối chiếu. Không rollback về phiên bản chỉ hỗ trợ ghi `app_state`; nếu cần sửa bản chạy mới, giữ nguyên các bảng và sửa lỗi tiến tới.
+
+Các bảng chính: `classroom_books`, `classes`, `students`, `lesson_sessions`, `attendance`, `makeups`, `session_extras`, `supplementary_plans`, `plan_students`, `invoices`, `invoice_items`, `payments`. Khóa chính đều gồm `book_id`; các dòng con thuộc bản ghi cha trong cùng sổ. Cột JSON nhỏ giữ thuộc tính cũ/thuộc tính mở rộng, không gộp lại cả sổ. Các cột sinh và index hỗ trợ xem/lọc theo lớp, học sinh, ngày và tháng.
+
+`book_cache` là bản đọc nhanh có giới hạn kích thước từng phần và ranh giới ID, được cập nhật trong cùng D1 batch transaction với dữ liệu quan hệ. Thay một điểm danh không ghi lại các phiếu cũ hoặc toàn bộ điểm danh của lớp. Chỉ các phần cache bị ảnh hưởng được thay/tách. Cache cũng dùng để kiểm tra toàn bộ các quy tắc miền hiện hành mà không quét hàng nghìn dòng con cho mỗi thao tác.
+
+Giao thức mới đọc manifest và các phần có cùng revision; đổi revision giữa lúc đọc buộc tải lại snapshot thay vì ghép hai phiên bản. PATCH gửi diff theo mục, giữ khóa workspace và kiểm tra revision. Nhập lớn chia phần qua `book_writes`/`book_write_parts`, ràng buộc theo sổ, hạn 15 phút, chốt các phần trước khi kiểm tra để chặn sửa nội dung đã xác nhận. Chỉ commit một lần trong transaction, có biên nhận để xử lý gửi lại; thiếu phần, sai dữ liệu hoặc lỗi storage không thay sổ. Có giới hạn cho dữ liệu tải lên tạm thời, số lần nhập chờ và mỗi mục riêng lẻ; đây không còn là giới hạn 2 MB cho toàn bộ sổ.
+
+Kiểm thử có sổ trên 2 MB gồm 100 học sinh, 5 lớp và 12 tháng, nhập/lưu/đọc lại theo phần, lưu nhỏ bằng PATCH, CAS, lỗi giữa transaction, nguồn đổi giữa migration, khóa phiên bản cũ, cách ly tài khoản, demo và giữ nguyên mật khẩu/phiên của owner. Đây không thay thế kiểm thử tải nhiều người đồng thời trên gói Free.

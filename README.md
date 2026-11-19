@@ -7,7 +7,7 @@
 - App Sites cũ để xuất/đối chiếu dữ liệu: https://lop-nho-hoc-phi-18b.xuantruongyen.chatgpt.site
 - Kho mã nguồn riêng tư: https://github.com/xuantruongyenn/YenClass
 
-GitHub lưu mã nguồn. Bản độc lập chạy trên Cloudflare Pages Functions và D1 trong tài khoản Cloudflare của chủ app, đăng nhập bằng tài khoản/mật khẩu riêng; không cần ChatGPT. Dữ liệu không nằm trong repository. Cấu hình và hướng dẫn triển khai: [cloudflare/README.md](cloudflare/README.md). Thay đổi code trên GitHub chưa tự triển khai; chạy quy trình deploy đã mô tả.
+GitHub lưu mã nguồn. Bản độc lập chạy trên Cloudflare Pages Functions và D1 trong tài khoản Cloudflare của chủ app, đăng nhập bằng tài khoản/mật khẩu riêng; không cần ChatGPT. Dữ liệu không nằm trong repository. D1 lưu các bảng riêng theo sổ và từng loại dữ liệu; bản cũ trong `app_state` được giữ nguyên để đối chiếu sau khi chuyển. Cấu hình và hướng dẫn triển khai: [cloudflare/README.md](cloudflare/README.md). Thay đổi code trên GitHub chưa tự triển khai; chạy quy trình deploy đã mô tả.
 
 Database độc lập tách khỏi database Sites cũ. Cần xuất bản sao lưu JSON từ app cũ và nhập sang app mới trước khi dùng sổ lớp thật; không tự nhập dữ liệu bị cắt từ công cụ xem database.
 
@@ -44,6 +44,14 @@ Thông báo được soạn để sao chép; ứng dụng không tự gửi Zalo
 Dữ liệu của bản độc lập lưu trên Cloudflare D1 qua máy chủ. Mỗi tài khoản dùng mật khẩu riêng; phiên đăng nhập dùng cookie Secure/HttpOnly. Tài khoản được cấp ban đầu vẫn phải đổi mật khẩu lần đầu, tài khoản tự đăng ký dùng ngay mật khẩu đã chọn. Chỉ sau khi xác thực mới được đọc hoặc ghi sổ lớp. Mỗi lần ghi kiểm tra phiên bản để ngăn một cửa sổ ghi đè dữ liệu mới của cửa sổ khác. Nếu máy chủ báo lỗi thì thao tác chưa được xác nhận là đã lưu.
 
 Dùng chức năng sao lưu JSON để giữ bản sao định kỳ. Bản sao có thông tin học sinh và phụ huynh, nên lưu ở nơi riêng tư.
+
+## Dữ liệu lâu dài
+
+Lớp, học sinh, buổi học, điểm danh, học bù, phụ đạo, phiếu học phí, dòng thu và các lần thanh toán lưu ở các bảng riêng, đều gắn mã sổ để cách ly tài khoản. Sổ không còn bị gộp vào một dòng 2 MB. Giao diện và quy tắc học phí giữ nguyên; mở app đọc từng phần, thao tác thông thường chỉ gửi các mục thay đổi. Bản sao lưu JSON cũ vẫn nhập được; bản nhập lớn tải từng phần và chỉ thay dữ liệu sau khi nhận đủ, kiểm tra hợp lệ và lưu thành công toàn bộ.
+
+Trong Cloudflare D1 Studio, xem `classes`, `students`, `lesson_sessions`, `attendance`, `invoices`, `invoice_items`, `payments`; `classroom_books` xác định sổ và phiên bản. Chọn đúng `book_id` khi xem. `book_cache` là bản đọc nhanh chia thành nhiều phần nhỏ, cập nhật đồng thời với các bảng; không chỉnh riêng từng bảng bằng SQL trong khi app đang dùng. Các sổ cũ trong `app_state` và `legacy_book_snapshots` giữ làm bản đối chiếu, không phải nguồn lưu đang hoạt động sau khi chuyển.
+
+Các hạn mức Free về dung lượng, lượt đọc/ghi và lượt gọi máy chủ vẫn áp dụng, dùng chung trong tài khoản Cloudflare. Tách bảng không có nghĩa là tài nguyên không giới hạn hoặc đã kiểm thử hàng trăm người đồng thời.
 
 ## Phát triển và kiểm tra
 

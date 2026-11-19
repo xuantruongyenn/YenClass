@@ -53,14 +53,16 @@ export function createPasswordApp(core,authAssets,{now=()=>Date.now(),makeDemoSt
     return legacy?{...legacy,auth_source:'legacy'}:await DB.prepare('SELECT '+teacherFields+' FROM teacher_accounts WHERE username=? COLLATE NOCASE').bind(login).first();
   }
   async function newSession(DB,user,time) {
+    const store=core.bookStore(DB);
     const token=randomHex(32);
     const tokenHash=await sha256(token),ttl=user.role==='demo'?DEMO_SESSION_SECONDS:SESSION_SECONDS;
-    await DB.prepare("DELETE FROM app_state WHERE id IN (SELECT 'demo:'||token_hash FROM auth_sessions WHERE expires_at<=?)").bind(time).run();
+    await store.cleanExpired(time);
+    await DB.prepare("DELETE FROM app_state WHERE id IN (SELECT 'demo:'||token_hash FROM auth_sessions WHERE expires_at<=?) AND id NOT IN(SELECT id FROM classroom_books WHERE ready=1)").bind(time).run();
     await DB.prepare('DELETE FROM auth_sessions WHERE expires_at<=?').bind(time).run();
     await DB.prepare('DELETE FROM teacher_sessions WHERE expires_at<=?').bind(time).run();
     if(user.role==='demo') {
       if(!makeDemoState)throw new Error('Demo seed is not configured');
-      await DB.prepare('INSERT INTO app_state (id,data,revision,updated_at) VALUES (?,?,1,?)').bind('demo:'+tokenHash,JSON.stringify(makeDemoState()),new Date(now()).toISOString()).run();
+      const statements=await store.createStatements('demo:'+tokenHash,makeDemoState(),1,new Date(now()).toISOString(),time+ttl);if(statements.length===1)await statements[0].run();else await DB.batch(statements);
     }
     await DB.prepare('INSERT INTO '+sessionTable(user)+' (token_hash,user_id,password_version,created_at,expires_at) VALUES (?,?,?,?,?)').bind(tokenHash,user.id,user.password_version,time,time+ttl).run();
     return cookie(token,ttl);
@@ -101,7 +103,7 @@ export function createPasswordApp(core,authAssets,{now=()=>Date.now(),makeDemoSt
             // D1 batch is a transaction: account, private book and session commit together.
             await DB.batch([
               DB.prepare('INSERT INTO teacher_accounts (id,username,client_salt,verifier_salt,verifier,created_at) VALUES (?,?,?,?,?,?)').bind(id,username,data.salt,verifierSalt,verifier,createdAt),
-              DB.prepare('INSERT INTO app_state (id,data,revision,updated_at) VALUES (?,?,1,?)').bind('teacher:'+id,JSON.stringify(state),createdAt),
+              ...await core.bookStore(DB).createStatements('teacher:'+id,state,1,createdAt),
               DB.prepare('INSERT INTO teacher_sessions (token_hash,user_id,password_version,created_at,expires_at) VALUES (?,?,1,?,?)').bind(await sha256(token),id,time,time+SESSION_SECONDS)
             ]);
           }catch(error){if(await findAccount(DB,username))return json({error:'Tên đăng nhập đã có người sử dụng. Hãy chọn tên khác.'},409);throw error;}
@@ -125,7 +127,7 @@ export function createPasswordApp(core,authAssets,{now=()=>Date.now(),makeDemoSt
         const user=await currentUser(request,DB,time);
         if(path==='/api/auth/status'&&request.method==='GET')return json(user?{authenticated:true,username:user.username,demoAccount:user.role==='demo',mustChangePassword:Boolean(user.must_change_password)}:{authenticated:false});
         if(path==='/api/auth/logout'&&request.method==='POST') {
-          if(user?.role==='demo')await DB.prepare('DELETE FROM app_state WHERE id=?').bind(demoStateId(user)).run();
+          if(user?.role==='demo')await core.bookStore(DB).erase(demoStateId(user));
           if(user)await DB.prepare('DELETE FROM '+sessionTable(user)+' WHERE token_hash=?').bind(user.token_hash).run();
           return json({ok:true},200,{'set-cookie':cookie('',0)});
         }
@@ -155,7 +157,7 @@ export function createPasswordApp(core,authAssets,{now=()=>Date.now(),makeDemoSt
       }
       const bookId=user.role==='demo'?demoStateId(user):realStateId(user),workspaceKey=await sha256(bookId);
       // Bind writes to the book originally loaded by this tab, even after another tab changes the cookie.
-      if((path==='/api/state'&&request.method==='PUT')||(path==='/api/demo/reset'&&request.method==='POST')) {
+      if((path.startsWith('/api/state')&&!['GET','HEAD'].includes(request.method))||(path==='/api/demo/reset'&&request.method==='POST')) {
         if(request.headers.get('x-workspace-key')!==workspaceKey)return json({error:'Tài khoản hoặc phiên đăng nhập đã thay đổi. Hãy tải lại trang trước khi tiếp tục.',code:'workspace_changed'},409);
       }
       if(path==='/api/demo/reset') {
@@ -164,16 +166,16 @@ export function createPasswordApp(core,authAssets,{now=()=>Date.now(),makeDemoSt
         if(user.role!=='demo')return json({error:'Chỉ tài khoản demo được khôi phục dữ liệu mẫu.'},403);
         const retry=await reserveAttempt(DB,'reset:'+user.token_hash,time,10);
         if(retry>0)return json({error:'Bạn vừa khôi phục nhiều lần. Hãy thử lại sau.'},429,{'retry-after':String(retry)});
-        const state=makeDemoState(),updatedAt=new Date(now()).toISOString();
-        const row=await DB.prepare('UPDATE app_state SET data=?,revision=revision+1,updated_at=? WHERE id=? RETURNING revision').bind(JSON.stringify(state),updatedAt,demoStateId(user)).first();
-        if(!row)return json({error:'Phiên demo đã kết thúc. Vui lòng đăng nhập lại.'},401);
-        return json({state,revision:row.revision,updatedAt,demoAccount:true,workspaceKey,expiresAt:user.expires_at});
+        const state=makeDemoState(),store=core.bookStore(DB),previous=await store.read(bookId);
+        if(!previous.state)return json({error:'Phiên demo đã kết thúc. Vui lòng đăng nhập lại.'},401);
+        const result=await store.replace(bookId,state,previous.revision);
+        return json({...result,state,demoAccount:true,workspaceKey,expiresAt:user.expires_at});
       }
       const forwarded=new Headers(request.headers);
       forwarded.delete('oai-authenticated-user-id');forwarded.set('oai-authenticated-user-id',user.id);
       const target=core.forState(bookId);
       const response=await target.fetch(new Request(request,{headers:forwarded}),env,ctx);
-      if(path==='/api/state'&&response.ok) return json({...await response.json(),demoAccount:user.role==='demo',workspaceKey,account:{username:user.username},...(user.role==='demo'?{expiresAt:user.expires_at}:{})});
+      if(path.startsWith('/api/state')&&response.ok) return json({...await response.json(),demoAccount:user.role==='demo',workspaceKey,account:{username:user.username},...(user.role==='demo'?{expiresAt:user.expires_at}:{})});
       const safeHeaders=new Headers(response.headers);safeHeaders.set('x-frame-options','DENY');
       return new Response(response.body,{status:response.status,statusText:response.statusText,headers:safeHeaders});
     }catch(error){console.error(JSON.stringify({event:'standalone_request_failed',type:error?.name||'Error'}));return json({error:error.status?error.message:'Chưa xử lý được yêu cầu. Vui lòng thử lại.'},error.status||503);}

@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
+import {sqliteD1} from './helpers/sqlite-d1.mjs';
+import {largeBook} from './helpers/large-book.mjs';
+import {createShowcaseState} from '../cloudflare/demo.js';
+import {emptyState,validateState} from '../public/model.js';
+import {createBookStore,newBookStatements} from '../worker/relational.js';
+import {createWorker} from '../worker/index.js';
+import {createPersistenceClient,stateChanges} from '../public/persistence.js';
+import {migrationStatements,verifyMigrationSQL,activateMigrationSQL} from '../worker/migrate-relational.js';
+function fixture(t){const db=new DatabaseSync(':memory:');t.after(()=>db.close());db.exec('PRAGMA foreign_keys=ON');db.exec(readFileSync(new URL('../cloudflare/schema.sql',import.meta.url),'utf8'));const DB=sqliteD1(db);return{db,DB,store:createBookStore(DB,'auto')};}
+test('normalized tables and bounded cache round-trip every field of classes, tutoring, makeup, homework, invoices and payments',async t=>{
+ const f=fixture(t),state=createShowcaseState('2026-11-19');state.customSetting={label:'Unicode Yến \" & \\ \n',flag:true};state.sessions[0].customFlag={preserve:'unknown'};await f.DB.batch(newBookStatements(f.DB,'teacher:a',state));const loaded=await f.store.read('teacher:a');assert.deepEqual(loaded.state,state);validateState(loaded.state);
+ for(const table of ['classes','students','lesson_sessions','attendance','makeups','session_extras','supplementary_plans','plan_students','invoices','invoice_items','payments'])assert.ok(f.db.prepare('SELECT count(*) n FROM '+table+' WHERE book_id=?').get('teacher:a').n>0,table);
+ const base=JSON.parse(f.db.prepare('SELECT data FROM lesson_sessions WHERE book_id=? LIMIT 1').get('teacher:a').data);assert.deepEqual(base.attendance,{});assert.deepEqual(base.makeups,[]);assert.equal(f.db.prepare('SELECT count(*) n FROM app_state').get().n,0);
+});
+test('one attendance change touches one attendance row and does not rewrite historical invoices',async t=>{
+ const f=fixture(t),state=createShowcaseState('2026-11-19');await f.DB.batch(newBookStatements(f.DB,'teacher:a',state));const before=await f.store.read('teacher:a'),next=structuredClone(state),lesson=next.sessions.find(x=>x.date==='2026-11-19'),student=Object.keys(lesson.attendance)[0];lesson.attendance[student].submitted=!lesson.attendance[student].submitted;
+ f.db.exec('CREATE TABLE audit_changes(kind TEXT); CREATE TRIGGER track_attendance AFTER UPDATE ON attendance BEGIN INSERT INTO audit_changes VALUES(\'attendance\'); END; CREATE TRIGGER track_invoice AFTER UPDATE ON invoices BEGIN INSERT INTO audit_changes VALUES(\'invoice\'); END;');
+ const patch=stateChanges(before.state,next);await f.store.commit('teacher:a',before.revision,patch.root,patch.changes);assert.equal(f.db.prepare("SELECT count(*) n FROM audit_changes WHERE kind='attendance'").get().n,1);assert.equal(f.db.prepare("SELECT count(*) n FROM audit_changes WHERE kind='invoice'").get().n,0);assert.deepEqual((await f.store.read('teacher:a')).state,next);
+});
+test('migration keeps the legacy snapshot and original revision, verifies exact normalized/cache reconstruction and blocks old writes',async t=>{
+ const f=fixture(t),s=createShowcaseState('2026-11-19');s.sessions.find(x=>!x.kind).extras=null;s.unknown={text:'Giữ nguyên dữ liệu'};const serialized=JSON.stringify(s);f.db.prepare('INSERT INTO app_state VALUES(?,?,102,?)').run('classroom',serialized,'2026-11-19');for(const sql of migrationStatements('classroom',102))f.db.exec(sql);
+ const check=f.db.prepare(verifyMigrationSQL('classroom',102)).get();assert.equal(check.exact_match,1);assert.equal(check.cache_match,1);assert.equal(check.oversized_cache,0);assert.equal(f.db.prepare("SELECT ready FROM classroom_books WHERE id='classroom'").get().ready,0);assert.equal(f.db.prepare(activateMigrationSQL('classroom',102)).run().changes,1);assert.deepEqual((await f.store.read('classroom')).state,s);assert.equal((await f.store.read('classroom')).revision,102);assert.equal(f.db.prepare("SELECT data FROM app_state WHERE id='classroom'").get().data,serialized);assert.throws(()=>f.db.prepare("UPDATE app_state SET revision=103 WHERE id='classroom'").run(),/book_migrated/);assert.throws(()=>f.db.prepare("DELETE FROM app_state WHERE id='classroom'").run(),/book_migrated/);
+});
+test('activation fails when legacy data changes during migration or a copied table is incomplete',async t=>{
+ const f=fixture(t),s=createShowcaseState('2026-11-19');f.db.prepare('INSERT INTO app_state VALUES(?,?,7,?)').run('classroom',JSON.stringify(s),'before');for(const sql of migrationStatements('classroom',7))f.db.exec(sql);f.db.prepare("UPDATE app_state SET revision=8,updated_at='changed' WHERE id='classroom'").run();assert.equal(f.db.prepare(activateMigrationSQL('classroom',7)).run().changes,0);assert.equal((await f.store.read('classroom')).revision,8);
+ for(const sql of migrationStatements('classroom',8))f.db.exec(sql);f.db.prepare("DELETE FROM payments WHERE book_id='classroom'").run();assert.equal(f.db.prepare(activateMigrationSQL('classroom',8)).run().changes,0);assert.equal((await f.store.read('classroom')).storage,'legacy');
+});
+test('failed multi-table writes rollback revision, cache and every normalized row',async t=>{
+ const f=fixture(t),s=createShowcaseState('2026-11-19');await f.DB.batch(newBookStatements(f.DB,'teacher:a',s));const next=structuredClone(s);next.students[0].name='Should not save';f.db.exec("CREATE TRIGGER fail_student BEFORE UPDATE ON students BEGIN SELECT RAISE(ABORT,'simulated storage failure'); END;");const patch=stateChanges(s,next);await assert.rejects(f.store.commit('teacher:a',1,patch.root,patch.changes));assert.deepEqual((await f.store.read('teacher:a')).state,s);assert.equal((await f.store.read('teacher:a')).revision,1);
+});
+test('two simultaneous writes have one winner and never mix records or leak another book',async t=>{
+ const f=fixture(t);await f.DB.batch(newBookStatements(f.DB,'teacher:a',emptyState()));await f.DB.batch(newBookStatements(f.DB,'teacher:b',emptyState()));const left=emptyState(),right=emptyState();left.settings.teacherName='Left';right.settings.teacherName='Right';const a=stateChanges(emptyState(),left),b=stateChanges(emptyState(),right);const results=await Promise.allSettled([f.store.commit('teacher:a',1,a.root,a.changes),f.store.commit('teacher:a',1,b.root,b.changes)]);assert.equal(results.filter(x=>x.status==='fulfilled').length,1);assert.equal(results.find(x=>x.status==='rejected').reason.status,409);assert.deepEqual((await f.store.read('teacher:b')).state,emptyState());assert.equal((await f.store.read('teacher:a')).revision,2);
+});
+test('paged reads reject a revision change instead of combining two snapshots',async t=>{
+ const f=fixture(t);await f.DB.batch(newBookStatements(f.DB,'teacher:a',emptyState()));const meta=await f.store.manifest('teacher:a');await f.store.replace('teacher:a',{...emptyState(),settings:{teacherName:'New'}},1);await assert.rejects(f.store.page('teacher:a',meta.revision,0),e=>e.status===409);
+});
+test('staged uploads are tenant scoped, require all parts, seal before commit and replay receipts safely',async t=>{
+ const f=fixture(t);for(const id of ['teacher:a','teacher:b'])await f.DB.batch(newBookStatements(f.DB,id,emptyState()));const next=emptyState();next.settings.teacherName='Imported';const patch=stateChanges(emptyState(),next),upload=await f.store.beginUpload('teacher:a',{revision:1,root:patch.root,partCount:1});await assert.rejects(f.store.uploadPart('teacher:b',upload.id,0,{changes:patch.changes}),e=>e.status===409);await assert.rejects(f.store.finishUpload('teacher:b',upload.id),e=>e.status===404);await assert.rejects(f.store.finishUpload('teacher:a',upload.id),e=>e.status===409);await f.store.uploadPart('teacher:a',upload.id,0,{changes:patch.changes});const saved=await f.store.finishUpload('teacher:a',upload.id);assert.equal(saved.revision,2);assert.equal((await f.store.finishUpload('teacher:a',upload.id)).revision,2);await assert.rejects(f.store.uploadPart('teacher:a',upload.id,0,{changes:[]}),e=>e.status===409);assert.equal((await f.store.read('teacher:a')).state.settings.teacherName,'Imported');assert.equal((await f.store.read('teacher:b')).revision,1);
+});
+test('books above 2 MB import, reload page by page and save a small incremental change',async t=>{
+ const f=fixture(t),state=largeBook();assert.ok(Buffer.byteLength(JSON.stringify(state))>2*1024*1024);await f.DB.batch(newBookStatements(f.DB,'teacher:large',emptyState()));const core=createWorker({}, {stateId:'teacher:large',storage:'auto'}),requests=[];
+ const request=async(path,options={})=>{requests.push({path,size:options.body?Buffer.byteLength(options.body):0,method:options.method});return core.fetch(new Request('https://storage.test'+path,{...options,headers:{origin:'https://storage.test','oai-authenticated-user-id':'teacher',...options.headers}}),{DB:f.DB});};
+ const client=createPersistenceClient(request),initial=await client.load();assert.equal(initial.storage,'relational');const saved=await client.save(initial.state,state,initial.revision,'unused',true);assert.equal(saved.revision,2);assert.ok(requests.some(x=>x.path.endsWith('/commit')));assert.ok(requests.every(x=>x.size<=1024*1024));const reloaded=await client.load();assert.deepEqual(reloaded.state,state);assert.equal((await request('/api/state')).status,426);assert.equal(f.db.prepare('SELECT max(length(CAST(data AS BLOB))) n FROM book_cache').get().n<1024*1024,true);
+ requests.length=0;const next=structuredClone(state);next.sessions[0].attendance[next.students[0].id].reviewed=false;await client.save(state,next,reloaded.revision,'unused',true);assert.equal(requests.length,1);assert.equal(requests[0].method,'PATCH');assert.ok(requests[0].size<20000);assert.deepEqual((await client.load()).state,next);assert.equal(f.db.prepare("SELECT count(*) n FROM attendance WHERE book_id='teacher:large'").get().n,10400);
+});
+
+test('migrated cache range boundaries match SQLite ordering for Unicode IDs',async t=>{
+ const f=fixture(t),s=emptyState();for(let i=0;i<24;i++)s.classes.push({id:(i%2?'😀':'\ue000')+i,name:'Lớp '+i,days:[2],start:'17:00',end:'19:00',rate:100000});f.db.prepare('INSERT INTO app_state VALUES(?,?,1,?)').run('classroom',JSON.stringify(s),'2026-11-19');for(const sql of migrationStatements('classroom',1))f.db.exec(sql);f.db.exec(activateMigrationSQL('classroom',1));const next=structuredClone(s);next.classes[15].name='Tên mới';await f.store.replace('classroom',next,1);assert.deepEqual((await f.store.read('classroom')).state,next);
+});

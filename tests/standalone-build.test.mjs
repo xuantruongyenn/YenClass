@@ -7,6 +7,7 @@ import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import vm from 'node:vm';
 import * as model from '../public/model.js';
+import {createPersistenceClient} from '../public/persistence.js';
 import {passwordProof,passwordVerifier} from '../cloudflare/auth.js';
 test('the deployed bundle serves valid standalone JavaScript and an empty new book persists real changes',async t=>{
  const built=spawnSync(process.execPath,['scripts/build-cloudflare.mjs'],{encoding:'utf8'});assert.equal(built.status,0,built.stderr);
@@ -14,8 +15,8 @@ test('the deployed bundle serves valid standalone JavaScript and an empty new bo
  const db=new DatabaseSync(':memory:');t.after(()=>db.close());db.exec(readFileSync(new URL('../cloudflare/schema.sql',import.meta.url),'utf8'));
  const salt='a1'.repeat(16),verifierSalt='b2'.repeat(32),proof=await passwordProof('A standalone integration test password',salt);
  db.prepare('INSERT INTO auth_users(id,username,email,client_salt,verifier_salt,verifier,must_change_password,created_at) VALUES(?,?,?,?,?,?,0,?)').run('owner','test','test@example.test',salt,verifierSalt,await passwordVerifier(proof,verifierSalt),new Date().toISOString());
- const DB={prepare(sql){return{bind(...params){return{sql,params,async first(){return db.prepare(sql).get(...params)||null},async run(){return{meta:{changes:db.prepare(sql).run(...params).changes}}}}}}}};
- DB.batch=async statements=>{db.exec('BEGIN');try{const result=statements.map(s=>({meta:{changes:db.prepare(s.sql).run(...s.params).changes}}));db.exec('COMMIT');return result;}catch(error){db.exec('ROLLBACK');throw error;}};
+ const DB={prepare(sql){return{bind(...params){return{sql,params,async first(){return db.prepare(sql).get(...params)||null},async all(){return{results:db.prepare(sql).all(...params)}},async run(){return{meta:{changes:db.prepare(sql).run(...params).changes}}}}}}}};
+ DB.batch=async statements=>{db.exec('BEGIN');try{const result=statements.map(s=>{const q=db.prepare(s.sql);return q.columns().length?{results:q.all(...s.params),meta:{changes:0}}:{results:[],meta:{changes:q.run(...s.params).changes}}});db.exec('COMMIT');return result;}catch(error){db.exec('ROLLBACK');throw error;}};
  const request=(path,options={})=>app.fetch(new Request('https://standalone.test'+path,options),{DB});
  const login=await request('/api/auth/login',{method:'POST',headers:{origin:'https://standalone.test','content-type':'application/json'},body:JSON.stringify({username:'test',proof})});assert.equal(login.status,200);
  const cookie=login.headers.get('set-cookie').split(';')[0];
@@ -25,8 +26,8 @@ test('the deployed bundle serves valid standalone JavaScript and an empty new bo
  const nodes=new Map(),node=()=>({innerHTML:'',textContent:'',focus(){},classList:{add(){},remove(){},toggle(){}},querySelector(){return node()},querySelectorAll(){return[]}});
  const document={body:node(),activeElement:node(),querySelector(selector){if(!nodes.has(selector))nodes.set(selector,node());return nodes.get(selector)},addEventListener(){}};
  const fetch=(path,options={})=>request(path,{...options,headers:{origin:'https://standalone.test',cookie,...options.headers}});
- const code=raw.replace(/^import[^\n]+\n/,'').replace(/\binit\(\);\s*$/,'')+'\nglobalThis.harness={init,commit,getState:()=>state,isDemo:()=>demo};';
- const context=vm.createContext({...model,document,fetch,location:{hash:''},window:{addEventListener(){},scrollTo(){}},console,Intl,Date,Math,JSON,Number,String,Object,Array,Set,Map,Error,RegExp,Promise,structuredClone,setTimeout:()=>0,clearTimeout(){},URL,Blob});
+ const code=raw.replace(/^import[^\n]+\n/gm,'').replace(/\binit\(\);\s*$/,'')+'\nglobalThis.harness={init,commit,getState:()=>state,isDemo:()=>demo};';
+ const context=vm.createContext({...model,createPersistenceClient,document,fetch,location:{hash:''},window:{addEventListener(){},scrollTo(){}},console,Intl,Date,Math,JSON,Number,String,Object,Array,Set,Map,Error,RegExp,Promise,structuredClone,setTimeout:()=>0,clearTimeout(){},URL,Blob});
  vm.runInContext(code,context);await context.harness.init();assert.equal(context.harness.isDemo(),false);assert.equal(context.harness.getState().classes.length,0);assert.match(nodes.get('#app').innerHTML,/Sổ lớp mới chưa có dữ liệu/);
  assert.equal(await context.harness.commit(s=>s.classes.push({id:'real',name:'Lớp mới',days:[1],start:'17:00',end:'18:00',rate:100000})),true);
  const stored=JSON.parse(db.prepare('SELECT data FROM app_state WHERE id=?').get('classroom').data);assert.equal(stored.classes[0].name,'Lớp mới');

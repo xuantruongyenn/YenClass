@@ -4,9 +4,10 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
 import * as model from '../public/model.js';
+import {createPersistenceClient} from '../public/persistence.js';
 
 const raw = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
-const source = raw.replace(/^import[^\n]+\n/, '').replace(/\binit\(\);\s*$/, '') + `\nglobalThis.harness = {init,go,render,openSession,invoicePanel,studentForm,classForm,rescheduleForm,makeupForm,sessionNew,commit,getState:()=>state,isDemo:()=>demo,getRevision:()=>revision,setMonth:m=>{month=m},getView:()=>view};`;
+const source = raw.replace(/^import[^\n]+\n/gm, '').replace(/\binit\(\);\s*$/, '') + `\nglobalThis.harness = {init,go,render,openSession,invoicePanel,studentForm,classForm,rescheduleForm,makeupForm,sessionNew,commit,getState:()=>state,isDemo:()=>demo,getRevision:()=>revision,setMonth:m=>{month=m},getView:()=>view};`;
 const fixedNow = Date.parse('2026-11-18T04:00:00Z');
 function node() {
   const classes = new Set();
@@ -31,7 +32,7 @@ async function boot(initialState = null, failGet = false) {
     return {ok:true,status:200,json:async()=>({revision})};
   };
   class FixedDate extends Date { constructor(...args){super(...(args.length?args:[fixedNow]))} static now(){return fixedNow} }
-  const context = vm.createContext({ ...model, todayVN: now=>model.todayVN(now ?? new Date(fixedNow)), console, Intl, Date: FixedDate, Math, JSON, Number, String, Object, Array, Set, Map, Error, RegExp, Promise, structuredClone, document, window: {addEventListener(){},scrollTo(){}}, location:{hash:'',reload(){}}, navigator:{clipboard:{writeText:async()=>{}}}, FormData: MockFormData, fetch, setTimeout:()=>0, clearTimeout(){}, URL, Blob });
+  const context = vm.createContext({ ...model,createPersistenceClient, todayVN: now=>model.todayVN(now ?? new Date(fixedNow)), console, Intl, Date: FixedDate, Math, JSON, Number, String, Object, Array, Set, Map, Error, RegExp, Promise, structuredClone, document, window: {addEventListener(){},scrollTo(){}}, location:{hash:'',reload(){}}, navigator:{clipboard:{writeText:async()=>{}}}, FormData: MockFormData, fetch, setTimeout:()=>0, clearTimeout(){}, URL, Blob });
   vm.runInContext(source,context,{filename:'app.js'});
   await context.harness.init();
   return { app:context.harness, elements, listeners, requests, async change(id,value,dataset={}){await listeners.get('change')({target:{id,value,dataset}})}, async click(dataset){const target={dataset,closest(selector){return selector==='[data-action]'?this:null}};await listeners.get('click')({target})}, async submit(id,fields,dataset={}){await listeners.get('submit')({preventDefault(){},target:{id,fields,dataset}})} };

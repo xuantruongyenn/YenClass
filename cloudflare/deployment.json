@@ -6,5 +6,7 @@
   "database_id": "e880f843-ef7c-4c64-863f-4af758055b17",
   "database_binding": "DB",
   "custom_domain": "lopcoyen.truongdx.id.vn",
-  "project_subdomain": "lopcoyen-truongdx.pages.dev"
+  "project_subdomain": "lopcoyen-truongdx.pages.dev",
+  "auth_service": "lopcoyen-auth-sessions",
+  "auth_entrypoint": "AuthService"
 }

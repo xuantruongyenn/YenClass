@@ -1,3 +1,4 @@
+import {databaseQuota} from './quota.js';
 import { emptyState, validateState } from '../public/model.js';
 import {createBookStore} from './relational.js';
 
@@ -8,10 +9,10 @@ const securityHeaders = {
   'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; base-uri 'self'; form-action 'self'",
 };
 
-function json(body, status = 200) {
+function json(body, status = 200,extra={}) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...securityHeaders, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+    headers: { ...securityHeaders, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store',...extra },
   });
 }
 
@@ -91,6 +92,7 @@ export function createWorker(assets, {stateId = 'classroom',storage='legacy'} = 
           if(match){const id=match[1];if(method==='DELETE'&&!match[2])return json(await store.cancelUpload(stateId,id));if(method==='PUT'&&match[3]!=null)return json(await store.uploadPart(stateId,id,Number(match[3]),await readBody(request,1024*1024)));if(method==='POST'&&match[2]==='commit')return json(await store.finishUpload(stateId,id));}
           return json({error:'Không tìm thấy chức năng lưu dữ liệu.'},405);
         }catch(error){
+          const limit=databaseQuota(error);if(limit)return json(limit,503,{'retry-after':String(limit.writeBlockedUntil-Math.floor(Date.now()/1000))});
           if(error.status)return json({error:error.message,...(error.code?{code:error.code}:{})},error.status);
           if(/book_migrated_refresh_required/.test(error.message||''))return json({error:'Ứng dụng vừa cập nhật cách lưu. Hãy tải lại trang trước khi lưu tiếp.',code:'client_upgrade_required'},409);
           if(/constraint|SQLITE_CONSTRAINT/i.test(error.message||''))return json({error:'Dữ liệu có liên kết không hợp lệ hoặc bị trùng. Chưa lưu thay đổi.'},400);

@@ -58,7 +58,7 @@ export function groupChanges(changes,max=256*1024){
  if(group.length||!parts.length)parts.push(group);return parts;
 }
 export function createPersistenceClient(request){
- async function api(path,options={}){const response=await request(path,options),data=await response.json();if(!response.ok){const error=new Error(data.error||'Chưa xử lý được yêu cầu ('+response.status+').');error.status=response.status;error.code=data.code;throw error;}return data;}
+ async function api(path,options={}){const response=await request(path,options),data=await response.json();if(!response.ok){const error=new Error(data.error||'Chưa xử lý được yêu cầu ('+response.status+').');error.status=response.status;error.code=data.code;error.writeBlockedUntil=data.writeBlockedUntil;throw error;}return data;}
  async function load(){
   for(let attempt=0;attempt<3;attempt++)try{
    const meta=await api('/api/state?paged=1');if(meta.storage!=='relational')return meta;

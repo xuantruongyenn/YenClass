@@ -27,7 +27,10 @@ const persistenceModule='const PERSISTENCE=(()=>{\n'+persistence+'\nreturn {COLL
 let relational=await readFile(path.join(root,'worker/relational.js'),'utf8');
 relational=relational.replace("import {emptyState,validateState} from '../public/model.js';",'').replace("import {COLLECTIONS,stateRoot,stateChanges,applyChanges,entriesState,cacheLeaves,updatedCacheLeaves,groupChanges} from '../public/persistence.js';",'const {COLLECTIONS,stateRoot,stateChanges,applyChanges,entriesState,cacheLeaves,updatedCacheLeaves,groupChanges}=PERSISTENCE;').replace(/^export\s+(?=(?:async\s+)?(?:function|const|let|class)\b)/gm,'');
 const storeModule=persistenceModule+'const createBookStore=(()=>{\n'+relational+'\nreturn createBookStore;\n})();\n';
+let quota=await readFile(path.join(root,'worker/quota.js'),'utf8');quota=quota.replace(/^export\s+/gm,'');
+const quotaModule='const {configuredQuota,databaseQuota}=(()=>{\n'+quota+'\nreturn {configuredQuota,databaseQuota};\n})();\n';
 let worker = await readFile(path.join(root, 'worker/index.js'), 'utf8');
+worker = worker.replace("import {databaseQuota} from './quota.js';",quotaModule);
 worker = worker.replace("import { emptyState, validateState } from '../public/model.js';", bundledModel);
 worker = worker.replace("import {createBookStore} from './relational.js';",storeModule);
 worker = worker.replace('export function createWorker', 'function createWorker');

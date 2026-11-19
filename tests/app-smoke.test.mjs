@@ -19,7 +19,7 @@ class MockFormData {
   getAll(name) { const value = this.entries[name]; return value == null ? [] : Array.isArray(value) ? value : [value]; }
   has(name) { return name in this.entries; }
 }
-async function boot(initialState = null, failGet = false) {
+async function boot(initialState = null, failGet = false,metadata={}) {
   const elements = new Map();
   const listeners = new Map();
   const document = { body: node(), activeElement: node(), querySelector(selector){if(!elements.has(selector))elements.set(selector,node());return elements.get(selector)}, addEventListener(type,callback){listeners.set(type,callback)}, createElement(){return node()} };
@@ -27,7 +27,7 @@ async function boot(initialState = null, failGet = false) {
   const requests = [];
   const fetch = async (url, options = {}) => {
     requests.push({url,options});
-    if (!options.method) return { ok: !failGet, status: failGet ? 503 : 200, json: async()=>({state:stored,revision}) };
+    if (!options.method) return { ok: !failGet, status: failGet ? 503 : 200, json: async()=>({state:stored,revision,...metadata}) };
     const data = JSON.parse(options.body); assert.equal(data.revision,revision); model.validateState(data.state); stored = data.state; revision++;
     return {ok:true,status:200,json:async()=>({revision})};
   };
@@ -274,4 +274,8 @@ test('compact calendar selects a day, follows class filters and remains read-onl
  env.app.setMonth('2026-12');env.app.render();assert.match(agenda(),/01\/12/);assert.match(agenda(),/Ngày này chưa có buổi học/);
  await env.click({action:'calendar-list'});assert.match(appHTML(env),/Chưa có buổi học trong tháng/);
  assert.equal(JSON.stringify(env.app.getState()),before);assert.equal(env.requests.filter(r=>r.options.method==='PUT').length,0);
+});
+
+test('quota notice keeps the book readable and blocks changes before sending a save request',async()=>{
+ const env=await boot(model.emptyState(),false,{writeBlockedUntil:fixedNow/1000+3600,error:'Lưu thay đổi mở lại lúc 07:00 ngày 20/11.'});assert.match(appHTML(env),/Tạm thời chỉ xem và sao lưu/);assert.match(appHTML(env),/Tải bản sao lưu/);const result=await env.app.commit(s=>s.classes.push({id:'blocked',name:'Must not save',days:[2],start:'17:00',end:'18:00',rate:100000}));assert.equal(result,false);assert.equal(env.app.getState().classes.length,0);assert.equal(env.requests.length,1);assert.match(env.elements.get('#toast').textContent,/07:00/);
 });

@@ -1,0 +1,10 @@
+{
+  "provider": "cloudflare-pages",
+  "account_id": "6b71e241750ec34fe77001c31c4cc47b",
+  "project_name": "lopcoyen-truongdx",
+  "production_branch": "main",
+  "database_id": "e880f843-ef7c-4c64-863f-4af758055b17",
+  "database_binding": "DB",
+  "custom_domain": "lopcoyen.truongdx.id.vn",
+  "project_subdomain": "lopcoyen-truongdx.pages.dev"
+}

@@ -1,0 +1,41 @@
+# Lớp cô Yến chạy độc lập
+
+Bản này chạy trên Cloudflare Pages Functions và D1 của chủ app. Không dùng Sites, tài khoản ChatGPT hay API OpenAI để vận hành. Subdomain ngoài Cloudflare dùng CNAME nên không cần đổi nameserver của `truongdx.id.vn`.
+
+## Triển khai
+
+- Cấu hình không bí mật: `cloudflare/deployment.json`.
+- Build: `npm run build:cloudflare` → `dist-cloudflare/worker.mjs`.
+- Kiểm tra: `npm test`.
+- Triển khai lại: đặt `CLOUDFLARE_API_TOKEN` có quyền Pages Write đúng tài khoản rồi chạy `node scripts/deploy-cloudflare.mjs`. Script kiểm tra binding D1 trước khi tải bản mới. Có thể dùng bước này trong CI; không đưa token vào repository.
+- Pages advanced mode dùng `_worker.js`, manifest rỗng và `fail_open: false`. Mọi tài nguyên app được xử lý qua lớp đăng nhập, không có bản HTML dự phòng để lộ dữ liệu nếu Functions không chạy.
+- Production gắn binding `DB` vào database `lopcoyen`. Preview không được gắn database thật.
+- Schema độc lập nằm ở `cloudflare/schema.sql`; không sửa migration đã áp dụng của bản Sites.
+
+## Đăng nhập
+
+Chỉ tài khoản được tạo bởi quản trị viên mới đăng nhập được; không có tự đăng ký. Tài khoản ban đầu bắt buộc đổi mật khẩu trước khi đọc/ghi sổ lớp. File chứa mật khẩu ban đầu chỉ lưu cục bộ trong `outputs/`, không đưa lên GitHub.
+
+Trình duyệt dùng Web Crypto PBKDF2-SHA256 với salt riêng và 600.000 vòng để tạo bằng chứng mật khẩu. Máy chủ lưu SHA-256 có salt riêng của bằng chứng đó, không lưu mật khẩu hoặc bằng chứng đăng nhập. Kiểm tra verifier dùng Web Crypto HMAC verification để tránh so sánh chuỗi bí mật. Đây là thông tin xác thực tương đương mật khẩu khi truyền, nên toàn bộ luồng yêu cầu HTTPS; không ghi proof, cookie hay mật khẩu vào log.
+
+Phiên đăng nhập là token ngẫu nhiên 256 bit, chỉ lưu SHA-256 của token trong D1. Cookie `__Host-lopcoyen` có Secure, HttpOnly, SameSite=Strict, Path=/ và hết hạn sau 7 ngày. Đăng xuất thu hồi phiên hiện tại; đổi mật khẩu thu hồi mọi phiên cũ. Thao tác thay đổi yêu cầu Origin cùng website. Giới hạn thử sai theo IP và giới hạn tổng được lưu trong D1, không phụ thuộc bộ nhớ Worker. Bản ghi giới hạn hết hạn được dọn khi đăng nhập.
+
+Bản độc lập không tin các header danh tính Sites/ChatGPT hoặc header email từ người gọi. Chỉ sau khi kiểm tra cookie trong D1 mới chuyển yêu cầu cho phần quản lý lớp dùng chung.
+
+Đổi mật khẩu hoặc đăng xuất: bấm **Tài khoản** trên đầu app. Quên mật khẩu cần chủ tài khoản Cloudflare đặt lại thông qua quy trình quản trị; chưa có dịch vụ gửi email khôi phục.
+
+## Dữ liệu cũ
+
+Database mới tách khỏi database do Sites quản lý. Không tự thay thế dữ liệu cũ và không nhập nội dung bị cắt từ công cụ xem database. Tải **Dữ liệu & hướng dẫn → Tải bản sao lưu** ở app cũ, rồi đăng nhập app mới và chọn **Nhập bản sao lưu**. Trước khi hoàn tất, đối chiếu số lớp, học sinh, buổi học, phiếu, tiền đã thu và công nợ. Giữ bản cũ làm đối chiếu cho đến khi xác nhận xong.
+
+Sổ mới trống hiển thị nhắc nhập bản sao; dữ liệu nhập được lưu thật vào D1, không nằm trong chế độ minh họa.
+
+## DNS
+
+Sau khi thêm hostname vào Pages Custom domains, thêm CNAME ở ZoneDNS:
+
+| Loại | Tên | Đích |
+| --- | --- | --- |
+| CNAME | lopcoyen | lopcoyen-truongdx.pages.dev |
+
+Chờ Pages xác nhận hostname và chứng chỉ HTTPS. Không chỉ tạo CNAME mà bỏ qua bước khai báo hostname trong Pages. Không thay các bản ghi Google Sites của `www.truongdx.id.vn`.

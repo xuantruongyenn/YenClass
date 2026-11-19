@@ -1,0 +1,116 @@
+/** Password stretching runs in the browser; the server stores only a salted proof verifier.
+ * PBKDF2-SHA256 (600,000 rounds) protects against offline password guessing. A stolen
+ * verifier is not accepted as a login proof. Passwords/proofs never enter logs or storage.
+ */
+export const PASSWORD_ITERATIONS = 600000;
+const COOKIE = '__Host-lopcoyen';
+const SESSION_SECONDS = 7 * 24 * 60 * 60;
+const hex = bytes => Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('');
+const unhex = value => Uint8Array.from(value.match(/../g),x=>parseInt(x,16));
+const randomHex = length => hex(crypto.getRandomValues(new Uint8Array(length)));
+const validHex = (value,length) => typeof value==='string'&&value.length===length&&/^[a-f0-9]+$/.test(value);
+const sha256 = async value => hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value)));
+export const passwordVerifier = (proof,salt) => sha256(salt+':'+proof);
+export async function passwordProof(password,salt) {
+  const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveBits']);
+  return hex(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:unhex(salt),iterations:PASSWORD_ITERATIONS},key,256));
+}
+async function equalVerifier(a,b) {
+  if(!validHex(a,64)||!validHex(b,64))return false;
+  const key=await crypto.subtle.importKey('raw',new Uint8Array(32).fill(1),{name:'HMAC',hash:'SHA-256'},false,['sign','verify']);
+  const tag=await crypto.subtle.sign('HMAC',key,unhex(a));
+  return crypto.subtle.verify('HMAC',key,tag,unhex(b));
+}
+const cookieValue=request=>{const value=request.headers.get('cookie')?.split(';').map(x=>x.trim()).find(x=>x.startsWith(COOKIE+'='))?.slice(COOKIE.length+1);return validHex(value,64)?value:null;};
+const cookie=(token,maxAge=SESSION_SECONDS)=>`${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`;
+const headers={'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','x-frame-options':'DENY','referrer-policy':'same-origin'};
+const json=(body,status=200,extra={})=>new Response(JSON.stringify(body),{status,headers:{...headers,...extra}});
+async function bodyJSON(request) {
+  if(!request.headers.get('content-type')?.toLowerCase().startsWith('application/json'))throw Object.assign(new Error('Định dạng không hợp lệ.'),{status:415});
+  if(Number(request.headers.get('content-length'))>4096)throw Object.assign(new Error('Dữ liệu đăng nhập quá lớn.'),{status:413});
+  const reader=request.body?.getReader();if(!reader)throw Object.assign(new Error('Thiếu dữ liệu.'),{status:400});
+  let raw='',size=0;const decoder=new TextDecoder();
+  try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>4096){await reader.cancel();throw Object.assign(new Error('Dữ liệu đăng nhập quá lớn.'),{status:413});}raw+=decoder.decode(value,{stream:true});}raw+=decoder.decode();return JSON.parse(raw);}catch(e){if(e.status)throw e;throw Object.assign(new Error('Dữ liệu không hợp lệ.'),{status:400});}finally{reader.releaseLock();}
+}
+export function createPasswordApp(core,authAssets,{now=()=>Date.now()}={}) {
+  async function currentUser(request,DB,time) {
+    const token=cookieValue(request);if(!token)return null;
+    const row=await DB.prepare('SELECT u.*, s.token_hash, s.expires_at FROM auth_sessions s JOIN auth_users u ON u.id=s.user_id AND u.password_version=s.password_version WHERE s.token_hash=? AND s.expires_at>?').bind(await sha256(token),time).first();
+    return row||null;
+  }
+  async function newSession(DB,user,time) {
+    const token=randomHex(32);
+    await DB.prepare('DELETE FROM auth_sessions WHERE expires_at<=?').bind(time).run();
+    await DB.prepare('INSERT INTO auth_sessions (token_hash,user_id,password_version,created_at,expires_at) VALUES (?,?,?,?,?)').bind(await sha256(token),user.id,user.password_version,time,time+SESSION_SECONDS).run();
+    return cookie(token);
+  }
+  async function reserveAttempt(DB,key,time,limit) {
+    const row=await DB.prepare('INSERT INTO auth_rate_limits (key,count,reset_at) VALUES (?,1,?) ON CONFLICT(key) DO UPDATE SET count=CASE WHEN reset_at<=? THEN 1 ELSE count+1 END, reset_at=CASE WHEN reset_at<=? THEN excluded.reset_at ELSE reset_at END RETURNING count,reset_at').bind(key,time+900,time,time).first();
+    return row.count>limit?row.reset_at-time:0;
+  }
+  return {async fetch(request,env,ctx) {
+    const url=new URL(request.url),path=url.pathname,time=Math.floor(now()/1000),DB=env?.DB;
+    if(url.protocol!=='https:')return json({error:'Vui lòng sử dụng HTTPS.'},400);
+    if(path==='/api/health')return core.fetch(request,env,ctx);
+    if(authAssets[path]&&['GET','HEAD'].includes(request.method)){const asset=authAssets[path];return new Response(request.method==='HEAD'?null:asset.body,{headers:{...headers,'content-type':asset.type,'content-security-policy':"default-src 'self'; script-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}});}
+    if(!DB)return json({error:'Chưa kết nối database.'},503);
+    try {
+      if(path.startsWith('/api/auth/')) {
+        if(!['GET','POST'].includes(request.method))return json({error:'Phương thức không hợp lệ.'},405);
+        if(request.method==='POST'&&request.headers.get('origin')!==url.origin)return json({error:'Yêu cầu không hợp lệ. Hãy tải lại trang.'},403);
+        if(path==='/api/auth/options'&&request.method==='GET') {
+          const owner=await DB.prepare('SELECT client_salt FROM auth_users WHERE id=?').bind('owner').first();
+          if(!owner)return json({error:'Tài khoản quản trị chưa được khởi tạo.'},503);
+          return json({salt:owner.client_salt,iterations:PASSWORD_ITERATIONS});
+        }
+        if(path==='/api/auth/login'&&request.method==='POST') {
+          const data=await bodyJSON(request),ip=request.headers.get('cf-connecting-ip')||'unknown';
+          await DB.prepare('DELETE FROM auth_rate_limits WHERE reset_at<=?').bind(time).run();
+          const delays=await Promise.all([reserveAttempt(DB,'ip:'+await sha256(ip),time,20),reserveAttempt(DB,'owner',time,100)]);
+          const retry=Math.max(...delays);if(retry>0)return json({error:'Đã thử đăng nhập quá nhiều lần. Vui lòng thử lại sau.',retryAfter:retry},429,{'retry-after':String(retry)});
+          const owner=await DB.prepare('SELECT * FROM auth_users WHERE id=?').bind('owner').first();
+          const proof=validHex(data?.proof,64)?data.proof:'0'.repeat(64);
+          const candidate=await passwordVerifier(proof,owner?.verifier_salt||'0'.repeat(64));
+          const correct=await equalVerifier(candidate,owner?.verifier||'0'.repeat(64));
+          const login=typeof data?.username==='string'?data.username.trim().toLowerCase():'';
+          if(!owner||!correct||![owner.username.toLowerCase(),owner.email.toLowerCase()].includes(login))return json({error:'Tên đăng nhập hoặc mật khẩu không đúng.'},401);
+          await DB.prepare('DELETE FROM auth_rate_limits WHERE key=?').bind('ip:'+await sha256(ip)).run();
+          return json({ok:true,mustChangePassword:Boolean(owner.must_change_password)},200,{'set-cookie':await newSession(DB,owner,time)});
+        }
+        const user=await currentUser(request,DB,time);
+        if(path==='/api/auth/status'&&request.method==='GET')return json(user?{authenticated:true,username:user.username,mustChangePassword:Boolean(user.must_change_password)}:{authenticated:false});
+        if(path==='/api/auth/logout'&&request.method==='POST') {
+          if(user)await DB.prepare('DELETE FROM auth_sessions WHERE token_hash=?').bind(user.token_hash).run();
+          return json({ok:true},200,{'set-cookie':cookie('',0)});
+        }
+        if(path==='/api/auth/password'&&request.method==='POST') {
+          if(!user)return json({error:'Vui lòng đăng nhập.'},401);
+          const data=await bodyJSON(request);
+          if(!validHex(data?.oldProof,64)||!validHex(data?.newProof,64)||!validHex(data?.newSalt,32))return json({error:'Mật khẩu mới không hợp lệ.'},400);
+          const retry=await reserveAttempt(DB,'password:'+user.id,time,10);if(retry>0)return json({error:'Đã thử quá nhiều lần. Vui lòng thử lại sau.'},429,{'retry-after':String(retry)});
+          if(!await equalVerifier(await passwordVerifier(data.oldProof,user.verifier_salt),user.verifier))return json({error:'Mật khẩu hiện tại không đúng.'},401);
+          const salt=randomHex(32),verifier=await passwordVerifier(data.newProof,salt);
+          const result=await DB.prepare('UPDATE auth_users SET client_salt=?,verifier_salt=?,verifier=?,password_version=password_version+1,must_change_password=0 WHERE id=? AND password_version=?').bind(data.newSalt,salt,verifier,user.id,user.password_version).run();
+          if(!result.meta?.changes)return json({error:'Mật khẩu vừa thay đổi. Hãy đăng nhập lại.'},409);
+          await DB.prepare('DELETE FROM auth_sessions WHERE user_id=?').bind(user.id).run();
+          return json({ok:true},200,{'set-cookie':await newSession(DB,{...user,password_version:user.password_version+1},time)});
+        }
+        return json({error:'Không tìm thấy chức năng.'},404);
+      }
+      const user=await currentUser(request,DB,time);
+      if(path==='/login'&&['GET','HEAD'].includes(request.method)) {
+        if(user&&!user.must_change_password&&!url.searchParams.has('password'))return Response.redirect(url.origin+'/',302);
+        return new Response(request.method==='HEAD'?null:authAssets['/login.html'].body,{headers:{...headers,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'self'; script-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}});
+      }
+      if(!user||user.must_change_password) {
+        if(path.startsWith('/api/'))return json({error:!user?'Vui lòng đăng nhập.':'Vui lòng đổi mật khẩu lần đầu.',code:!user?'login_required':'password_change_required'},!user?401:403);
+        return Response.redirect(url.origin+'/login',302);
+      }
+      const forwarded=new Headers(request.headers);
+      forwarded.delete('oai-authenticated-user-id');forwarded.set('oai-authenticated-user-id',user.id);
+      const response=await core.fetch(new Request(request,{headers:forwarded}),env,ctx);
+      const safeHeaders=new Headers(response.headers);safeHeaders.set('x-frame-options','DENY');
+      return new Response(response.body,{status:response.status,statusText:response.statusText,headers:safeHeaders});
+    }catch(error){console.error(JSON.stringify({event:'standalone_request_failed',type:error?.name||'Error'}));return json({error:error.status?error.message:'Chưa xử lý được yêu cầu. Vui lòng thử lại.'},error.status||503);}
+  }};
+}

@@ -1,0 +1,22 @@
+import {readFile,readdir,mkdir,rm,writeFile} from 'node:fs/promises';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {spawnSync} from 'node:child_process';
+const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),out=path.join(root,'dist-cloudflare');
+const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.svg':'image/svg+xml'};
+async function assets(directory){const result={};for(const file of await readdir(directory))if(types[path.extname(file)])result['/'+file]={type:types[path.extname(file)],body:await readFile(path.join(directory,file),'utf8')};return result;}
+const publicAssets=await assets(path.join(root,'public')),authAssets=await assets(path.join(root,'cloudflare/public'));
+for(const name of ['/index.html','/app.js','/model.js','/style.css'])if(!publicAssets[name])throw new Error('Missing asset: '+name);
+publicAssets['/app.js'].body=publicAssets['/app.js'].body.replaceAll('/signin-with-chatgpt?return_to=%2F','/login').replace('<span class="user-avatar small">CY</span>','<a class="btn ghost small" href="/login?password=1">Tài khoản</a>');
+publicAssets['/app.js'].body=publicAssets['/app.js'].body.replace('else{state=demoState();demo=true;}','else{state=emptyState();demo=false;}');
+publicAssets['/app.js'].body=publicAssets['/app.js'].body.replace('${demo?`<div class="banner">','${!demo&&!state.classes.length&&!state.students.length?`<div class="banner"><span><strong>Sổ lớp mới chưa có dữ liệu.</strong> Nếu đang chuyển từ app cũ, hãy nhập bản sao lưu trước khi sử dụng.</span><button class="btn secondary small" data-view="settings">Nhập dữ liệu</button></div>`:""}${demo?`<div class="banner">');
+if(publicAssets['/app.js'].body.includes('signin-with-chatgpt'))throw new Error('Standalone bundle still references ChatGPT sign-in');
+let model=publicAssets['/model.js'].body;if(/^import\s/m.test(model))throw new Error('Unexpected model dependency');
+model=model.replace(/^export\s+(?=(?:async\s+)?(?:function|const|let|class)\b)/gm,'');
+let core=await readFile(path.join(root,'worker/index.js'),'utf8');
+core=core.replace("import { emptyState, validateState } from '../public/model.js';",'const {emptyState,validateState}=(()=>{\n'+model+'\nreturn {emptyState,validateState};\n})();').replace('export function createWorker','function createWorker').replace('export default createWorker({});','');
+let auth=await readFile(path.join(root,'cloudflare/auth.js'),'utf8');auth=auth.replace(/^export\s+(?=(?:async\s+)?(?:function|const|let|class)\b)/gm,'');
+const bundle='const createWorker=(()=>{\n'+core+'\nreturn createWorker;\n})();\nconst createPasswordApp=(()=>{\n'+auth+'\nreturn createPasswordApp;\n})();\nexport default createPasswordApp(createWorker('+JSON.stringify(publicAssets)+'),'+JSON.stringify(authAssets)+');\n';
+await rm(out,{recursive:true,force:true});await mkdir(out,{recursive:true});await writeFile(path.join(out,'worker.mjs'),bundle);
+const check=spawnSync(process.execPath,['--check',path.join(out,'worker.mjs')],{encoding:'utf8'});if(check.status)throw new Error(check.stderr);
+console.log('Built independent Cloudflare app with password login.');

@@ -19,7 +19,13 @@ function fixture(t) {
  const DB={prepare(sql){return{bind(...params){return{async first(){return db.prepare(sql).get(...params)||null},async run(){return{meta:{changes:db.prepare(sql).run(...params).changes}}}}}}}};
  let clock=Date.parse('2026-11-19T00:00:00Z');
  const app=createPasswordApp(createWorker({}),{}, {now:()=>clock,makeDemoState:()=>createShowcaseState('2026-11-19')});
- const send=(path,method='GET',data,cookie='',headers={})=>app.fetch(new Request('https://demo.test'+path,{method,headers:{origin:'https://demo.test','content-type':'application/json','cf-connecting-ip':'192.0.2.1',cookie,...headers},...(data!==undefined?{body:JSON.stringify(data)}:{})}),{DB});
+ const raw=(path,method='GET',data,cookie='',headers={})=>app.fetch(new Request('https://demo.test'+path,{method,headers:{origin:'https://demo.test','content-type':'application/json','cf-connecting-ip':'192.0.2.1',cookie,...headers},...(data!==undefined?{body:JSON.stringify(data)}:{})}),{DB});
+ const send=async(path,method='GET',data,cookie='',headers={})=>{
+  if(cookie&&((path==='/api/state'&&method==='PUT')||(path==='/api/demo/reset'&&method==='POST'))&&!('x-workspace-key' in headers)){
+   const book=await(await raw('/api/state','GET',undefined,cookie)).json();if(book.workspaceKey)headers={...headers,'x-workspace-key':book.workspaceKey};
+  }
+  return raw(path,method,data,cookie,headers);
+ };
  const login=async(username='demo',proof=demoProof)=>{const response=await send('/api/auth/login','POST',{username,proof});return{response,cookie:response.headers.get('set-cookie')?.split(';')[0]}};
  return{db,send,login,initial,advance:ms=>clock+=ms,ownerUnchanged:()=>assert.deepEqual({...db.prepare('SELECT * FROM app_state WHERE id=?').get('classroom')},initial)};
 }

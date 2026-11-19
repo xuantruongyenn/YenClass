@@ -14,7 +14,8 @@ test('the deployed bundle serves valid standalone JavaScript and an empty new bo
  const db=new DatabaseSync(':memory:');t.after(()=>db.close());db.exec(readFileSync(new URL('../cloudflare/schema.sql',import.meta.url),'utf8'));
  const salt='a1'.repeat(16),verifierSalt='b2'.repeat(32),proof=await passwordProof('A standalone integration test password',salt);
  db.prepare('INSERT INTO auth_users(id,username,email,client_salt,verifier_salt,verifier,must_change_password,created_at) VALUES(?,?,?,?,?,?,0,?)').run('owner','test','test@example.test',salt,verifierSalt,await passwordVerifier(proof,verifierSalt),new Date().toISOString());
- const DB={prepare(sql){return{bind(...params){return{async first(){return db.prepare(sql).get(...params)||null},async run(){return{meta:{changes:db.prepare(sql).run(...params).changes}}}}}}}};
+ const DB={prepare(sql){return{bind(...params){return{sql,params,async first(){return db.prepare(sql).get(...params)||null},async run(){return{meta:{changes:db.prepare(sql).run(...params).changes}}}}}}}};
+ DB.batch=async statements=>{db.exec('BEGIN');try{const result=statements.map(s=>({meta:{changes:db.prepare(s.sql).run(...s.params).changes}}));db.exec('COMMIT');return result;}catch(error){db.exec('ROLLBACK');throw error;}};
  const request=(path,options={})=>app.fetch(new Request('https://standalone.test'+path,options),{DB});
  const login=await request('/api/auth/login',{method:'POST',headers:{origin:'https://standalone.test','content-type':'application/json'},body:JSON.stringify({username:'test',proof})});assert.equal(login.status,200);
  const cookie=login.headers.get('set-cookie').split(';')[0];
@@ -36,6 +37,11 @@ test('the deployed bundle serves valid standalone JavaScript and an empty new bo
  await context.harness.init();assert.equal(context.harness.isDemo(),false,'sandbox saves through the server');assert.equal(context.harness.getState().students.length,18);assert.match(nodes.get('#app').innerHTML,/Khôi phục mẫu/);assert.doesNotMatch(nodes.get('#app').innerHTML,/Bắt đầu sử dụng|Sổ lớp mới chưa có dữ liệu/);
  assert.equal(await context.harness.commit(s=>{s.settings.teacherName='Browser demo change';}),true);
  const sandbox=await(await context.fetch('/api/state')).json();assert.equal(sandbox.state.settings.teacherName,'Browser demo change');assert.equal(JSON.parse(db.prepare('SELECT data FROM app_state WHERE id=?').get('classroom').data).classes[0].name,'Lớp mới');
- const reset=await context.fetch('/api/demo/reset',{method:'POST',headers:{'content-type':'application/json'},body:'{}'});assert.equal(reset.status,200);assert.equal((await reset.json()).revision,3);
+ const reset=await context.fetch('/api/demo/reset',{method:'POST',headers:{'content-type':'application/json','x-workspace-key':sandbox.workspaceKey},body:'{}'});assert.equal(reset.status,200);assert.equal((await reset.json()).revision,3);
  const authScript=await(await request('/auth.js')).text();writeFileSync(file,authScript);assert.equal(spawnSync(process.execPath,['--check',file],{encoding:'utf8'}).status,0,'login script parses');assert.match(authScript,/options\?username=/);assert.match(authScript,/try-demo/);
+ const signup=await request('/api/auth/register',{method:'POST',headers:{origin:'https://standalone.test','content-type':'application/json'},body:JSON.stringify({username:'bundle.teacher',displayName:'Cô giáo mới',salt:demoSalt,proof:demoProof})});assert.equal(signup.status,201);const teacherCookie=signup.headers.get('set-cookie').split(';')[0];
+ context.fetch=(path,options={})=>request(path,{...options,headers:{origin:'https://standalone.test',cookie:teacherCookie,...options.headers}});
+ await context.harness.init();assert.equal(context.harness.isDemo(),false);assert.equal(context.harness.getState().classes.length,0);assert.equal(context.harness.getState().settings.teacherName,'Cô giáo mới');assert.match(nodes.get('#app').innerHTML,/bundle.teacher/);
+ assert.equal(await context.harness.commit(s=>s.classes.push({id:'own-class',name:'Teacher class',days:[2],start:'17:00',end:'18:00',rate:100000})),true);assert.equal((await(await context.fetch('/api/state')).json()).state.classes[0].name,'Teacher class');assert.equal(JSON.parse(db.prepare('SELECT data FROM app_state WHERE id=?').get('classroom').data).classes[0].name,'Lớp mới');
+
 });

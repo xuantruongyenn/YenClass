@@ -14,7 +14,7 @@ Bản này chạy trên Cloudflare Pages Functions và D1 của chủ app. Khôn
 
 ## Đăng nhập
 
-Chỉ tài khoản được tạo bởi quản trị viên mới đăng nhập được; không có tự đăng ký. Tài khoản ban đầu bắt buộc đổi mật khẩu trước khi đọc/ghi sổ lớp. File chứa mật khẩu ban đầu chỉ lưu cục bộ trong `outputs/`, không đưa lên GitHub.
+Giáo viên tự đăng ký tại `/register` bằng tên thầy/cô, tên đăng nhập và mật khẩu. Không yêu cầu hoặc xác nhận email cho tài khoản mới. Tài khoản ban đầu bắt buộc đổi mật khẩu trước khi đọc/ghi sổ lớp. File chứa mật khẩu ban đầu chỉ lưu cục bộ trong `outputs/`, không đưa lên GitHub.
 
 Trình duyệt dùng Web Crypto PBKDF2-SHA256 với salt riêng và 600.000 vòng để tạo bằng chứng mật khẩu. Máy chủ lưu SHA-256 có salt riêng của bằng chứng đó, không lưu mật khẩu hoặc bằng chứng đăng nhập. Kiểm tra verifier dùng Web Crypto HMAC verification để tránh so sánh chuỗi bí mật. Đây là thông tin xác thực tương đương mật khẩu khi truyền, nên toàn bộ luồng yêu cầu HTTPS; không ghi proof, cookie hay mật khẩu vào log.
 
@@ -45,4 +45,18 @@ Chờ Pages xác nhận hostname và chứng chỉ HTTPS. Không chỉ tạo CNA
 
 Trước khi triển khai mã có demo, kiểm tra `PRAGMA table_info(auth_users)`. Nếu chưa có `role`, áp dụng `migrations/002-demo-role.sql` đúng một lần. Không chạy lại bước khởi tạo hoặc thay thông tin tài khoản owner. Thêm user `demo`, role `demo`, `must_change_password=0` bằng cùng quy trình tạo salt và verifier trong `auth.js`. Mật khẩu demo công khai ghi trong README chính và trang đăng nhập; mật khẩu owner luôn riêng tư.
 
-Sandbox dùng khóa `demo:<hash của token phiên>` trong `app_state`; khóa sổ thật vẫn là `classroom`. Server chọn khóa từ phiên đã xác thực, không nhận khóa từ client. Reset giữ revision tăng dần để chặn các lần ghi cũ. Chạy `npm test` và build trước khi deploy; kiểm tra hai phiên demo độc lập và revision sổ thật không đổi.
+Sandbox dùng khóa `demo:<hash của token phiên>` trong `app_state`; khóa sổ thật gốc vẫn là `classroom`, các sổ thật mới dùng `teacher:<account id>`. Server chọn khóa từ phiên đã xác thực, không nhận khóa từ client. Reset giữ revision tăng dần để chặn các lần ghi cũ. Chạy `npm test` và build trước khi deploy; kiểm tra hai phiên demo độc lập và revision sổ thật không đổi.
+
+
+## Nhiều tài khoản giáo viên
+
+Áp dụng `migrations/003-teacher-accounts.sql` trước khi triển khai bản có đăng ký. Đây là migration cộng thêm bảng, chạy lại được; không cập nhật/xóa tài khoản, phiên hoặc sổ cũ. Bản cài mới dùng toàn bộ `schema.sql`.
+
+- `auth_users` và `auth_sessions` giữ nguyên tài khoản gốc và demo. Chỉ ID `owner` từ bảng cũ dùng sổ `classroom`.
+- `teacher_accounts` và `teacher_sessions` lưu tài khoản tự đăng ký. Tách bảng xác thực để cả các URL của bản triển khai cũ cũng không nhận được tài khoản hoặc cookie của giáo viên mới. Không đưa tài khoản mới vào bảng legacy.
+- Mỗi tài khoản mới được server cấp UUID, sổ `teacher:<UUID>` và phiên 7 ngày trong một D1 batch transaction. Lỗi bất kỳ bước nào rollback cả ba bản ghi. Tên đăng nhập duy nhất không phân biệt hoa thường và được kiểm tra với tài khoản cũ; không nhận ID, quyền hoặc khóa sổ từ client.
+- GET sổ trả `workspaceKey`; PUT sổ và reset demo cần header `X-Workspace-Key` khớp với sổ đang được xác thực. Đây là kiểm tra tab cũ sau khi đổi cookie, không thay thế xác thực phiên. Giữ kiểm tra revision để chặn ghi đè trong cùng sổ. Tab đang chạy JS cũ cần tải lại trước khi lưu.
+- Đổi mật khẩu chỉ thu hồi các phiên của chính tài khoản đó; đăng xuất/hết hạn phiên thật không xóa sổ. Import chỉ thay dữ liệu trong sổ của tài khoản đang đăng nhập. Demo không được đổi mật khẩu hoặc tự chuyển thành tài khoản thật.
+- Đăng ký giới hạn 5 lượt/IP/giờ và 100 lượt tổng/giờ, tách bộ đếm khỏi đăng nhập. Mật khẩu được dẫn xuất trong trình duyệt như luồng đăng nhập; server lưu verifier có salt riêng. Chưa có khôi phục mật khẩu qua email; chủ Cloudflare có thể hỗ trợ đặt lại bằng quy trình quản trị.
+
+Trước rollout, sao lưu sổ `classroom` ngay trong D1 bằng một khóa backup riêng. Sau rollout kiểm tra dữ liệu và revision gốc không đổi, hai tài khoản mới không đọc/ghi lẫn nhau, tab cũ bị chặn và URL bản cũ không nhận cookie mới. Không di chuyển, tái tạo hoặc nhập đè sổ gốc khi bật đăng ký.

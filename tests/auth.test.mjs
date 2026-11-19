@@ -15,7 +15,12 @@ function fixture({mustChange=0}={}) {
  const core=createWorker({'/index.html':{type:'text/html',body:'<h1>Private classroom</h1>'}});
  const app=createPasswordApp(core,{'/login.html':{type:'text/html',body:'<h1>Sign in</h1>'},'/auth.js':{type:'text/javascript',body:'/* no secrets */'}},{now:()=>clock});
  function req(path,method='GET',data,session='',patch={}){return new Request('https://classroom.test'+path,{method,headers:{origin:'https://classroom.test','content-type':'application/json','cf-connecting-ip':'192.0.2.1',...(session?{cookie:session}:{}),...patch},...(data!==undefined?{body:JSON.stringify(data)}:{})});}
- const send=(...args)=>app.fetch(req(...args),{DB});
+ const send=async(path,method='GET',data,session='',patch={})=>{
+  if(session&&((path==='/api/state'&&method==='PUT')||(path==='/api/demo/reset'&&method==='POST'))&&!('x-workspace-key' in patch)){
+   const book=await(await app.fetch(req('/api/state','GET',undefined,session),{DB})).json();if(book.workspaceKey)patch={...patch,'x-workspace-key':book.workspaceKey};
+  }
+  return app.fetch(req(path,method,data,session,patch),{DB});
+ };
  const login=async(username='truong',password=proof)=>{const response=await send('/api/auth/login','POST',{username,proof:password});return {response,cookie:response.headers.get('set-cookie')?.split(';')[0]}};
  return {sqlite,DB,app,req,send,login,setTime:value=>clock=value};
 }

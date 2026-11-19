@@ -17,6 +17,12 @@ Mở https://lopcoyen.truongdx.id.vn/login rồi bấm **Dùng thử demo**. Tà
 
 Mẫu gồm 18 học sinh giả lập, 3 lớp chính, 3 lịch phụ đạo cố định, phụ đạo lẻ/học ghép, học bù, đổi/hủy lịch, điểm danh, bài tập, khoản học liệu, phiếu đã/chưa thông báo và các mức thanh toán. Lịch theo tháng trước, hiện tại và tháng sau tại Việt Nam. Bấm **Khôi phục mẫu** để làm lại sổ của phiên hiện tại. Thông tin liên hệ để trống và tên được đánh dấu “mẫu”.
 
+## Tài khoản giáo viên và sổ riêng
+
+Mở https://lopcoyen.truongdx.id.vn/register hoặc bấm **Tạo tài khoản giáo viên** tại trang đăng nhập. Nhập tên thầy/cô, tên đăng nhập và mật khẩu tối thiểu 12 ký tự. Đăng ký xong mở ngay sổ trống riêng; mỗi tài khoản dùng đầy đủ lớp học, học sinh, lịch, điểm danh, học phí và sao lưu/nhập dữ liệu. Đăng nhập lại cùng tài khoản trên thiết bị khác để dùng tiếp sổ đó. Đăng ký không yêu cầu email; tài khoản cũ vẫn có thể đăng nhập bằng email đã được cấp.
+
+Server chọn sổ từ phiên đăng nhập đã xác thực. Sổ gốc của tài khoản hiện tại giữ nguyên tại `classroom`; tài khoản mới lưu ở `teacher:<ID ngẫu nhiên của tài khoản>`. Demo tiếp tục tách theo từng phiên. Đổi tài khoản ở tab khác sẽ chặn lần lưu từ tab còn giữ sổ cũ và yêu cầu tải lại trang. Không có chức năng chia sẻ sổ giữa các tài khoản hoặc phân cấp quyền trong một sổ.
+
 ## Dùng ứng dụng
 
 1. Thêm lớp với ngày học, giờ học và đơn giá mặc định; thêm học sinh với ngày bắt đầu học và đơn giá riêng.
@@ -35,7 +41,7 @@ Thông báo được soạn để sao chép; ứng dụng không tự gửi Zalo
 
 ## Lưu trữ và quyền truy cập
 
-Dữ liệu của bản độc lập lưu trên Cloudflare D1 qua máy chủ. Tài khoản quản trị dùng mật khẩu riêng, bắt buộc đổi mật khẩu ban đầu; phiên đăng nhập dùng cookie Secure/HttpOnly. Chỉ sau khi xác thực mới được đọc hoặc ghi sổ lớp. Mỗi lần ghi kiểm tra phiên bản để ngăn một cửa sổ ghi đè dữ liệu mới của cửa sổ khác. Nếu máy chủ báo lỗi thì thao tác chưa được xác nhận là đã lưu.
+Dữ liệu của bản độc lập lưu trên Cloudflare D1 qua máy chủ. Mỗi tài khoản dùng mật khẩu riêng; phiên đăng nhập dùng cookie Secure/HttpOnly. Tài khoản được cấp ban đầu vẫn phải đổi mật khẩu lần đầu, tài khoản tự đăng ký dùng ngay mật khẩu đã chọn. Chỉ sau khi xác thực mới được đọc hoặc ghi sổ lớp. Mỗi lần ghi kiểm tra phiên bản để ngăn một cửa sổ ghi đè dữ liệu mới của cửa sổ khác. Nếu máy chủ báo lỗi thì thao tác chưa được xác nhận là đã lưu.
 
 Dùng chức năng sao lưu JSON để giữ bản sao định kỳ. Bản sao có thông tin học sinh và phụ huynh, nên lưu ở nơi riêng tư.
 

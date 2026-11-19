@@ -798,3 +798,5 @@ td.charge-line-controls .actions { gap: 8px; }
   .tuition-stats .stat-note { line-height: 1.3; }
   .day-cell, .mobile-day { min-height: 68px; }
 }
+
+.workspace-user>div{min-width:0}.workspace-user strong{overflow-wrap:anywhere}

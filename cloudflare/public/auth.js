@@ -11,8 +11,16 @@ async function api(path,data){
 }
 const busy=value=>document.querySelectorAll('button').forEach(button=>{button.disabled=value;});
 function message(value){$('#message').textContent=value;}
+let currentUsername='';
 async function init(){
- try{const status=await api('status');if(!status.authenticated){$('#login-form').hidden=false;return;}
+ try{const status=await api('status'),registering=new URL(location.href).pathname==='/register';
+ if(!status.authenticated){
+  $('#login-form').hidden=registering;$('#register-form').hidden=!registering;
+  if(registering){document.title='Tạo tài khoản · Lớp cô Yến';$('#description').textContent='Một tài khoản cho việc dạy thêm của riêng thầy/cô.';}
+  return;
+ }
+ currentUsername=status.username;
+ if(registering){$('#description').textContent='Bạn đang đăng nhập tài khoản '+status.username;message('Đăng xuất trước khi tạo tài khoản khác.');$('#account-actions').hidden=false;return;}
  if(!status.mustChangePassword&&!new URL(location.href).searchParams.has('password')){location.replace('/');return;}
  $('#password-form').hidden=status.demoAccount;$('#account-actions').hidden=false;
  if(status.demoAccount)$('#message').textContent='Tài khoản demo dùng chung. Mỗi phiên có sổ mẫu riêng trong 2 giờ.';
@@ -23,10 +31,17 @@ async function init(){
 $('#login-form').addEventListener('submit',async event=>{event.preventDefault();busy(true);message('Đang đăng nhập…');const form=event.currentTarget;
  try{const options=await api('options?username='+encodeURIComponent(form.elements.username.value));if(options.iterations!==600000||!/^[a-f0-9]{32}$/.test(options.salt))throw new Error('Cấu hình đăng nhập không hợp lệ.');const derived=await proof(form.elements.password.value,options.salt,options.iterations);const result=await api('login',{username:form.elements.username.value,proof:derived});form.reset();location.replace(result.mustChangePassword?'/login?password=1':'/');}catch(error){message(error.message);busy(false);}
 });
+$('#register-form').addEventListener('submit',async event=>{
+ event.preventDefault();const form=event.currentTarget,password=form.elements.password.value;
+ if(password.length<12)return message('Mật khẩu cần ít nhất 12 ký tự.');
+ if(password!==form.elements.confirmPassword.value)return message('Hai lần nhập mật khẩu chưa khớp.');
+ busy(true);message('Đang tạo sổ lớp riêng…');
+ try{const salt=hex(crypto.getRandomValues(new Uint8Array(16)));const derived=await proof(password,salt,600000);await api('register',{username:form.elements.username.value,displayName:form.elements.displayName.value,salt,proof:derived});form.reset();location.replace('/');}catch(error){message(error.message);busy(false);}
+});
 $('#try-demo').addEventListener('click',()=>{const form=$('#login-form');form.elements.username.value='demo';form.elements.password.value='LopCoYen@2026';form.requestSubmit();});
 $('#password-form').addEventListener('submit',async event=>{event.preventDefault();const form=event.currentTarget,oldPassword=form.elements.oldPassword.value,next=form.elements.newPassword.value;
  if(next.length<12)return message('Mật khẩu mới cần ít nhất 12 ký tự.');if(next!==form.elements.confirmPassword.value)return message('Hai lần nhập mật khẩu mới chưa khớp.');if(oldPassword===next)return message('Chọn mật khẩu mới khác mật khẩu hiện tại.');busy(true);message('Đang lưu mật khẩu…');
- try{const options=await api('options'),salt=hex(crypto.getRandomValues(new Uint8Array(16)));const [oldProof,newProof]=await Promise.all([proof(oldPassword,options.salt,options.iterations),proof(next,salt,options.iterations)]);await api('password',{oldProof,newProof,newSalt:salt});form.reset();location.replace('/');}catch(error){message(error.message);busy(false);}
+ try{const options=await api('options?username='+encodeURIComponent(currentUsername)),salt=hex(crypto.getRandomValues(new Uint8Array(16)));const [oldProof,newProof]=await Promise.all([proof(oldPassword,options.salt,options.iterations),proof(next,salt,options.iterations)]);await api('password',{oldProof,newProof,newSalt:salt});form.reset();location.replace('/');}catch(error){message(error.message);busy(false);}
 });
 $('#logout').addEventListener('click',async()=>{busy(true);try{await api('logout',{});location.replace('/login');}catch(error){message(error.message);busy(false);}});
 init();

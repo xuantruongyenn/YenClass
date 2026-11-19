@@ -1,7 +1,6 @@
 import { emptyState, validateState } from '../public/model.js';
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
-const STATE_ID = 'classroom';
 const securityHeaders = {
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'same-origin',
@@ -45,8 +44,9 @@ async function readBody(request) {
   }
 }
 
-export function createWorker(assets) {
+export function createWorker(assets, {stateId = 'classroom'} = {}) {
   return {
+    forState(id) { return createWorker(assets, {stateId:id}); },
     async fetch(request, env) {
       const url = new URL(request.url);
       if (url.pathname === '/api/health') {
@@ -79,7 +79,7 @@ export function createWorker(assets) {
         }
         try {
           if (request.method === 'GET') {
-            const row = await env.DB.prepare('SELECT data, revision, updated_at FROM app_state WHERE id = ?').bind(STATE_ID).first();
+            const row = await env.DB.prepare('SELECT data, revision, updated_at FROM app_state WHERE id = ?').bind(stateId).first();
             return json({ state: row ? JSON.parse(row.data) : null, revision: row?.revision ?? 0, updatedAt: row?.updated_at ?? null });
           }
           const body = await readBody(request);
@@ -93,12 +93,12 @@ export function createWorker(assets) {
           const revision = body.revision + 1;
           let result;
           if (body.revision === 0) {
-            result = await env.DB.prepare('INSERT OR IGNORE INTO app_state (id, data, revision, updated_at) VALUES (?, ?, ?, ?)').bind(STATE_ID, serialized, revision, updatedAt).run();
+            result = await env.DB.prepare('INSERT OR IGNORE INTO app_state (id, data, revision, updated_at) VALUES (?, ?, ?, ?)').bind(stateId, serialized, revision, updatedAt).run();
           } else {
-            result = await env.DB.prepare('UPDATE app_state SET data = ?, revision = ?, updated_at = ? WHERE id = ? AND revision = ?').bind(serialized, revision, updatedAt, STATE_ID, body.revision).run();
+            result = await env.DB.prepare('UPDATE app_state SET data = ?, revision = ?, updated_at = ? WHERE id = ? AND revision = ?').bind(serialized, revision, updatedAt, stateId, body.revision).run();
           }
           if (!result.meta?.changes) {
-            const current = await env.DB.prepare('SELECT revision, updated_at FROM app_state WHERE id = ?').bind(STATE_ID).first();
+            const current = await env.DB.prepare('SELECT revision, updated_at FROM app_state WHERE id = ?').bind(stateId).first();
             return json({ error: 'Dữ liệu vừa được thay đổi ở một cửa sổ khác. Hãy tải bản mới trước khi tiếp tục.', revision: current?.revision ?? 0, updatedAt: current?.updated_at ?? null }, 409);
           }
           return json({ state: body.state, revision, updatedAt });

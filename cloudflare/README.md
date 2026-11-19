@@ -39,3 +39,10 @@ Sau khi thêm hostname vào Pages Custom domains, thêm CNAME ở ZoneDNS:
 | CNAME | lopcoyen | lopcoyen-truongdx.pages.dev |
 
 Chờ Pages xác nhận hostname và chứng chỉ HTTPS. Không chỉ tạo CNAME mà bỏ qua bước khai báo hostname trong Pages. Không thay các bản ghi Google Sites của `www.truongdx.id.vn`.
+
+
+## Thêm demo vào bản đang chạy
+
+Trước khi triển khai mã có demo, kiểm tra `PRAGMA table_info(auth_users)`. Nếu chưa có `role`, áp dụng `migrations/002-demo-role.sql` đúng một lần. Không chạy lại bước khởi tạo hoặc thay thông tin tài khoản owner. Thêm user `demo`, role `demo`, `must_change_password=0` bằng cùng quy trình tạo salt và verifier trong `auth.js`. Mật khẩu demo công khai ghi trong README chính và trang đăng nhập; mật khẩu owner luôn riêng tư.
+
+Sandbox dùng khóa `demo:<hash của token phiên>` trong `app_state`; khóa sổ thật vẫn là `classroom`. Server chọn khóa từ phiên đã xác thực, không nhận khóa từ client. Reset giữ revision tăng dần để chặn các lần ghi cũ. Chạy `npm test` và build trước khi deploy; kiểm tra hai phiên demo độc lập và revision sổ thật không đổi.

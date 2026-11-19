@@ -5,6 +5,8 @@
 export const PASSWORD_ITERATIONS = 600000;
 const COOKIE = '__Host-lopcoyen';
 const SESSION_SECONDS = 7 * 24 * 60 * 60;
+const DEMO_SESSION_SECONDS = 2 * 60 * 60;
+const demoStateId = user => 'demo:'+user.token_hash;
 const hex = bytes => Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('');
 const unhex = value => Uint8Array.from(value.match(/../g),x=>parseInt(x,16));
 const randomHex = length => hex(crypto.getRandomValues(new Uint8Array(length)));
@@ -32,7 +34,7 @@ async function bodyJSON(request) {
   let raw='',size=0;const decoder=new TextDecoder();
   try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>4096){await reader.cancel();throw Object.assign(new Error('Dữ liệu đăng nhập quá lớn.'),{status:413});}raw+=decoder.decode(value,{stream:true});}raw+=decoder.decode();return JSON.parse(raw);}catch(e){if(e.status)throw e;throw Object.assign(new Error('Dữ liệu không hợp lệ.'),{status:400});}finally{reader.releaseLock();}
 }
-export function createPasswordApp(core,authAssets,{now=()=>Date.now()}={}) {
+export function createPasswordApp(core,authAssets,{now=()=>Date.now(),makeDemoState}={}) {
   async function currentUser(request,DB,time) {
     const token=cookieValue(request);if(!token)return null;
     const row=await DB.prepare('SELECT u.*, s.token_hash, s.expires_at FROM auth_sessions s JOIN auth_users u ON u.id=s.user_id AND u.password_version=s.password_version WHERE s.token_hash=? AND s.expires_at>?').bind(await sha256(token),time).first();
@@ -40,9 +42,15 @@ export function createPasswordApp(core,authAssets,{now=()=>Date.now()}={}) {
   }
   async function newSession(DB,user,time) {
     const token=randomHex(32);
+    const tokenHash=await sha256(token),ttl=user.role==='demo'?DEMO_SESSION_SECONDS:SESSION_SECONDS;
+    await DB.prepare("DELETE FROM app_state WHERE id IN (SELECT 'demo:'||token_hash FROM auth_sessions WHERE expires_at<=?)").bind(time).run();
     await DB.prepare('DELETE FROM auth_sessions WHERE expires_at<=?').bind(time).run();
-    await DB.prepare('INSERT INTO auth_sessions (token_hash,user_id,password_version,created_at,expires_at) VALUES (?,?,?,?,?)').bind(await sha256(token),user.id,user.password_version,time,time+SESSION_SECONDS).run();
-    return cookie(token);
+    if(user.role==='demo') {
+      if(!makeDemoState)throw new Error('Demo seed is not configured');
+      await DB.prepare('INSERT INTO app_state (id,data,revision,updated_at) VALUES (?,?,1,?)').bind('demo:'+tokenHash,JSON.stringify(makeDemoState()),new Date(now()).toISOString()).run();
+    }
+    await DB.prepare('INSERT INTO auth_sessions (token_hash,user_id,password_version,created_at,expires_at) VALUES (?,?,?,?,?)').bind(tokenHash,user.id,user.password_version,time,time+ttl).run();
+    return cookie(token,ttl);
   }
   async function reserveAttempt(DB,key,time,limit) {
     const row=await DB.prepare('INSERT INTO auth_rate_limits (key,count,reset_at) VALUES (?,1,?) ON CONFLICT(key) DO UPDATE SET count=CASE WHEN reset_at<=? THEN 1 ELSE count+1 END, reset_at=CASE WHEN reset_at<=? THEN excluded.reset_at ELSE reset_at END RETURNING count,reset_at').bind(key,time+900,time,time).first();
@@ -59,32 +67,35 @@ export function createPasswordApp(core,authAssets,{now=()=>Date.now()}={}) {
         if(!['GET','POST'].includes(request.method))return json({error:'Phương thức không hợp lệ.'},405);
         if(request.method==='POST'&&request.headers.get('origin')!==url.origin)return json({error:'Yêu cầu không hợp lệ. Hãy tải lại trang.'},403);
         if(path==='/api/auth/options'&&request.method==='GET') {
-          const owner=await DB.prepare('SELECT client_salt FROM auth_users WHERE id=?').bind('owner').first();
-          if(!owner)return json({error:'Tài khoản quản trị chưa được khởi tạo.'},503);
-          return json({salt:owner.client_salt,iterations:PASSWORD_ITERATIONS});
+          const login=(url.searchParams.get('username')||'').trim().toLowerCase();
+          const owner=login?await DB.prepare('SELECT client_salt FROM auth_users WHERE lower(username)=? OR lower(email)=?').bind(login,login).first():await DB.prepare('SELECT client_salt FROM auth_users WHERE id=?').bind('owner').first();
+          return json({salt:owner?.client_salt||'0'.repeat(32),iterations:PASSWORD_ITERATIONS});
         }
         if(path==='/api/auth/login'&&request.method==='POST') {
           const data=await bodyJSON(request),ip=request.headers.get('cf-connecting-ip')||'unknown';
           await DB.prepare('DELETE FROM auth_rate_limits WHERE reset_at<=?').bind(time).run();
-          const delays=await Promise.all([reserveAttempt(DB,'ip:'+await sha256(ip),time,20),reserveAttempt(DB,'owner',time,100)]);
+          const login=typeof data?.username==='string'?data.username.trim().toLowerCase():'';
+          const owner=await DB.prepare('SELECT * FROM auth_users WHERE lower(username)=? OR lower(email)=?').bind(login,login).first();
+          const bucket=owner?.role==='demo'?'demo':owner?.id||'unknown';
+          const delays=await Promise.all([reserveAttempt(DB,'ip:'+bucket+':'+await sha256(ip),time,20),reserveAttempt(DB,'account:'+bucket,time,owner?.role==='demo'?1000:100)]);
           const retry=Math.max(...delays);if(retry>0)return json({error:'Đã thử đăng nhập quá nhiều lần. Vui lòng thử lại sau.',retryAfter:retry},429,{'retry-after':String(retry)});
-          const owner=await DB.prepare('SELECT * FROM auth_users WHERE id=?').bind('owner').first();
           const proof=validHex(data?.proof,64)?data.proof:'0'.repeat(64);
           const candidate=await passwordVerifier(proof,owner?.verifier_salt||'0'.repeat(64));
           const correct=await equalVerifier(candidate,owner?.verifier||'0'.repeat(64));
-          const login=typeof data?.username==='string'?data.username.trim().toLowerCase():'';
           if(!owner||!correct||![owner.username.toLowerCase(),owner.email.toLowerCase()].includes(login))return json({error:'Tên đăng nhập hoặc mật khẩu không đúng.'},401);
-          await DB.prepare('DELETE FROM auth_rate_limits WHERE key=?').bind('ip:'+await sha256(ip)).run();
+          await DB.prepare('DELETE FROM auth_rate_limits WHERE key=?').bind('ip:'+bucket+':'+await sha256(ip)).run();
           return json({ok:true,mustChangePassword:Boolean(owner.must_change_password)},200,{'set-cookie':await newSession(DB,owner,time)});
         }
         const user=await currentUser(request,DB,time);
-        if(path==='/api/auth/status'&&request.method==='GET')return json(user?{authenticated:true,username:user.username,mustChangePassword:Boolean(user.must_change_password)}:{authenticated:false});
+        if(path==='/api/auth/status'&&request.method==='GET')return json(user?{authenticated:true,username:user.username,demoAccount:user.role==='demo',mustChangePassword:Boolean(user.must_change_password)}:{authenticated:false});
         if(path==='/api/auth/logout'&&request.method==='POST') {
+          if(user?.role==='demo')await DB.prepare('DELETE FROM app_state WHERE id=?').bind(demoStateId(user)).run();
           if(user)await DB.prepare('DELETE FROM auth_sessions WHERE token_hash=?').bind(user.token_hash).run();
           return json({ok:true},200,{'set-cookie':cookie('',0)});
         }
         if(path==='/api/auth/password'&&request.method==='POST') {
           if(!user)return json({error:'Vui lòng đăng nhập.'},401);
+          if(user.role==='demo')return json({error:'Tài khoản demo dùng chung không hỗ trợ đổi mật khẩu.'},403);
           const data=await bodyJSON(request);
           if(!validHex(data?.oldProof,64)||!validHex(data?.newProof,64)||!validHex(data?.newSalt,32))return json({error:'Mật khẩu mới không hợp lệ.'},400);
           const retry=await reserveAttempt(DB,'password:'+user.id,time,10);if(retry>0)return json({error:'Đã thử quá nhiều lần. Vui lòng thử lại sau.'},429,{'retry-after':String(retry)});
@@ -106,9 +117,22 @@ export function createPasswordApp(core,authAssets,{now=()=>Date.now()}={}) {
         if(path.startsWith('/api/'))return json({error:!user?'Vui lòng đăng nhập.':'Vui lòng đổi mật khẩu lần đầu.',code:!user?'login_required':'password_change_required'},!user?401:403);
         return Response.redirect(url.origin+'/login',302);
       }
+      if(path==='/api/demo/reset') {
+        if(request.method!=='POST')return json({error:'Phương thức không hợp lệ.'},405);
+        if(request.headers.get('origin')!==url.origin)return json({error:'Yêu cầu không hợp lệ.'},403);
+        if(user.role!=='demo')return json({error:'Chỉ tài khoản demo được khôi phục dữ liệu mẫu.'},403);
+        const retry=await reserveAttempt(DB,'reset:'+user.token_hash,time,10);
+        if(retry>0)return json({error:'Bạn vừa khôi phục nhiều lần. Hãy thử lại sau.'},429,{'retry-after':String(retry)});
+        const state=makeDemoState(),updatedAt=new Date(now()).toISOString();
+        const row=await DB.prepare('UPDATE app_state SET data=?,revision=revision+1,updated_at=? WHERE id=? RETURNING revision').bind(JSON.stringify(state),updatedAt,demoStateId(user)).first();
+        if(!row)return json({error:'Phiên demo đã kết thúc. Vui lòng đăng nhập lại.'},401);
+        return json({state,revision:row.revision,updatedAt,demoAccount:true,expiresAt:user.expires_at});
+      }
       const forwarded=new Headers(request.headers);
       forwarded.delete('oai-authenticated-user-id');forwarded.set('oai-authenticated-user-id',user.id);
-      const response=await core.fetch(new Request(request,{headers:forwarded}),env,ctx);
+      const target=user.role==='demo'?core.forState(demoStateId(user)):core;
+      const response=await target.fetch(new Request(request,{headers:forwarded}),env,ctx);
+      if(path==='/api/state'&&response.ok) return json({...await response.json(),demoAccount:user.role==='demo',...(user.role==='demo'?{expiresAt:user.expires_at}:{})});
       const safeHeaders=new Headers(response.headers);safeHeaders.set('x-frame-options','DENY');
       return new Response(response.body,{status:response.status,statusText:response.statusText,headers:safeHeaders});
     }catch(error){console.error(JSON.stringify({event:'standalone_request_failed',type:error?.name||'Error'}));return json({error:error.status?error.message:'Chưa xử lý được yêu cầu. Vui lòng thử lại.'},error.status||503);}

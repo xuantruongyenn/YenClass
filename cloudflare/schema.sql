@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS app_state (
 CREATE TABLE IF NOT EXISTS auth_users (
   id TEXT PRIMARY KEY NOT NULL,
   username TEXT NOT NULL UNIQUE,
+  role TEXT NOT NULL DEFAULT 'owner' CHECK(role IN ('owner','demo')),
   email TEXT NOT NULL UNIQUE,
   client_salt TEXT NOT NULL,
   verifier_salt TEXT NOT NULL,

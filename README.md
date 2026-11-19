@@ -2,10 +2,20 @@
 
 Ứng dụng web tiếng Việt quản lý lớp học thêm, lịch học, điểm danh, học bù, bài tập và học phí theo số buổi thực học.
 
-- App đang chạy: https://lop-nho-hoc-phi-18b.xuantruongyen.chatgpt.site
+- App độc lập: https://lopcoyen.truongdx.id.vn
+- Đường dẫn Cloudflare dự phòng: https://lopcoyen-truongdx.pages.dev
+- App Sites cũ để xuất/đối chiếu dữ liệu: https://lop-nho-hoc-phi-18b.xuantruongyen.chatgpt.site
 - Kho mã nguồn riêng tư: https://github.com/xuantruongyenn/YenClass
 
-GitHub lưu mã nguồn của app. Dữ liệu thật lưu tại cơ sở dữ liệu của Site, không nằm trong repository. Thay đổi mã trên GitHub chưa tự cập nhật bản đang chạy; cần build và triển khai qua Sites.
+GitHub lưu mã nguồn. Bản độc lập chạy trên Cloudflare Pages Functions và D1 trong tài khoản Cloudflare của chủ app, đăng nhập bằng tài khoản/mật khẩu riêng; không cần ChatGPT. Dữ liệu không nằm trong repository. Cấu hình và hướng dẫn triển khai: [cloudflare/README.md](cloudflare/README.md). Thay đổi code trên GitHub chưa tự triển khai; chạy quy trình deploy đã mô tả.
+
+Database độc lập tách khỏi database Sites cũ. Cần xuất bản sao lưu JSON từ app cũ và nhập sang app mới trước khi dùng sổ lớp thật; không tự nhập dữ liệu bị cắt từ công cụ xem database.
+
+## Dùng thử demo
+
+Mở https://lopcoyen.truongdx.id.vn/login rồi bấm **Dùng thử demo**. Tài khoản chia sẻ công khai: `demo`, mật khẩu `LopCoYen@2026`. Mỗi lần đăng nhập có sổ mẫu riêng trong 2 giờ, lưu bằng D1, không đọc hoặc ghi sổ thật. Đăng xuất xóa sổ của phiên đó; các phiên hết hạn được dọn khi có lần đăng nhập tiếp theo. Tài khoản demo không được đổi mật khẩu dùng chung.
+
+Mẫu gồm 18 học sinh giả lập, 3 lớp chính, 3 lịch phụ đạo cố định, phụ đạo lẻ/học ghép, học bù, đổi/hủy lịch, điểm danh, bài tập, khoản học liệu, phiếu đã/chưa thông báo và các mức thanh toán. Lịch theo tháng trước, hiện tại và tháng sau tại Việt Nam. Bấm **Khôi phục mẫu** để làm lại sổ của phiên hiện tại. Thông tin liên hệ để trống và tên được đánh dấu “mẫu”.
 
 ## Dùng ứng dụng
 
@@ -21,11 +31,11 @@ GitHub lưu mã nguồn của app. Dữ liệu thật lưu tại cơ sở dữ l
 - **Thêm khoản thu tháng:** đặt tên rõ ràng như “Tài liệu tháng 11” hoặc “Lệ phí kiểm tra”, nhập số tiền và chọn các cháu cần thu. Số tiền được áp dụng riêng cho mỗi cháu đã chọn và hiện thành dòng riêng trong phiếu học phí.
 - Sau khi thêm khoản thu hoặc cập nhật học phí đã thông báo, mở lại phiếu, kiểm tra các dòng tiền và gửi thông báo mới. Các khoản đã đóng vẫn được giữ lại để tính số còn thiếu.
 
-Thông báo được soạn để sao chép; ứng dụng không tự gửi Zalo, SMS hoặc email. Lần đầu mở app hiển thị dữ liệu minh họa riêng để dùng thử. Bấm Bắt đầu sử dụng để tạo sổ lớp thật trống.
+Thông báo được soạn để sao chép; ứng dụng không tự gửi Zalo, SMS hoặc email. Bản Cloudflare độc lập bắt đầu với sổ trống, có nhắc nhập bản sao lưu. Bản Sites cũ vẫn có chế độ minh họa khi chưa khởi tạo dữ liệu.
 
 ## Lưu trữ và quyền truy cập
 
-Dữ liệu lưu trên Cloudflare D1 qua máy chủ, dùng chung cho người được phép mở Site. Site khởi tạo riêng tư và xác thực do nền tảng Sites quản lý. Mỗi lần ghi kiểm tra phiên bản để ngăn một cửa sổ ghi đè dữ liệu mới của cửa sổ khác. Nếu máy chủ báo lỗi thì thao tác chưa được xác nhận là đã lưu.
+Dữ liệu của bản độc lập lưu trên Cloudflare D1 qua máy chủ. Tài khoản quản trị dùng mật khẩu riêng, bắt buộc đổi mật khẩu ban đầu; phiên đăng nhập dùng cookie Secure/HttpOnly. Chỉ sau khi xác thực mới được đọc hoặc ghi sổ lớp. Mỗi lần ghi kiểm tra phiên bản để ngăn một cửa sổ ghi đè dữ liệu mới của cửa sổ khác. Nếu máy chủ báo lỗi thì thao tác chưa được xác nhận là đã lưu.
 
 Dùng chức năng sao lưu JSON để giữ bản sao định kỳ. Bản sao có thông tin học sinh và phụ huynh, nên lưu ở nơi riêng tư.
 
@@ -35,13 +45,14 @@ Yêu cầu Node.js 24 trở lên. Không cần cài thư viện.
 
 ```sh
 npm test
-npm run build
-node scripts/package.mjs
+npm run build:cloudflare
+# Khi đã đặt CLOUDFLARE_API_TOKEN trong môi trường:
+node scripts/deploy-cloudflare.mjs
 ```
 
-Trong môi trường Sites managed, dùng `sites-preview start /workspace/sites/lop-nho`. Bộ điều hợp phát triển dùng SQLite ở `.sites-runtime/preview.sqlite`, tách biệt dữ liệu thật. Tài khoản giả chỉ tồn tại ở bộ điều hợp này.
+Đối với bản Sites cũ, trong môi trường Sites managed, dùng `sites-preview start /workspace/sites/lop-nho`. Bộ điều hợp phát triển dùng SQLite ở `.sites-runtime/preview.sqlite`, tách biệt dữ liệu thật. Tài khoản giả chỉ tồn tại ở bộ điều hợp này.
 
-`worker/index.js` là mã máy chủ; `scripts/build.mjs` đóng gói các tài nguyên trong `public/` thành một Worker tại `dist/server/index.js`. Schema D1 đặt trong `drizzle/`; không tạo bảng trong lúc xử lý yêu cầu. `.openai/hosting.json` giữ nguyên danh tính Site và khai báo binding D1 `DB`. Triển khai bằng quy trình Sites, giữ đúng bản nguồn và bản đóng gói tương ứng.
+`cloudflare/auth.js` bảo vệ bản độc lập; `scripts/build-cloudflare.mjs` tạo bundle độc lập tại `dist-cloudflare/worker.mjs`. Mã sau đây phục vụ bản Sites cũ: `worker/index.js` là phần máy chủ dùng chung; `scripts/build.mjs` đóng gói các tài nguyên trong `public/` thành một Worker tại `dist/server/index.js`. Schema D1 đặt trong `drizzle/`; không tạo bảng trong lúc xử lý yêu cầu. `.openai/hosting.json` giữ nguyên danh tính Site và khai báo binding D1 `DB`. Triển khai bằng quy trình Sites, giữ đúng bản nguồn và bản đóng gói tương ứng.
 
 ## Phụ đạo cố định hàng tuần
 

@@ -869,10 +869,12 @@ td.charge-line-controls .actions { gap: 8px; }
     border-bottom: 1px solid rgba(20, 52, 63, .08);
   }
   .breadcrumb > span { display: none; }
-  .breadcrumb > strong { display: block; font-size: 1rem; font-weight: 700; color: #112f38; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 44vw; }
+  .breadcrumb > strong { display: block; font-size: 1rem; font-weight: 700; color: #112f38; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 58vw; }
   .icon-btn.mobile-nav-toggle { border: 0; background: transparent; color: #112f38; width: 40px; min-width: 40px; height: 40px; }
-  .topbar .actions .btn { min-height: 36px; padding: 6px 11px; border-radius: 999px; background: #fff; border: 1px solid #dbe5e8; font-size: .8125rem; font-weight: 650; color: #173a44; }
-  .sync-status { font-size: .72rem; }
+  .topbar .actions { gap: 8px; flex-shrink: 0; }
+  .topbar .actions .btn { min-height: 36px; padding: 6px 12px; border-radius: 999px; background: #fff; border: 1px solid #dbe5e8; font-size: .8125rem; font-weight: 650; color: #173a44; white-space: nowrap; }
+  .sync-status { font-size: 0; gap: 0; width: 10px; justify-content: center; }
+  .sync-dot { width: 9px; height: 9px; }
 
   /* Inset Grouped iOS cards */
   .card { border-radius: 16px; border: 1px solid rgba(20, 52, 63, .07); box-shadow: 0 1px 3px rgba(17, 47, 56, .04); }
@@ -968,6 +970,9 @@ td.charge-line-controls .actions { gap: 8px; }
   .drawer-title-wrap p { font-size: .74rem; margin: 1px 0 0; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .drawer-close-btn { width: 38px; min-width: 38px; height: 38px; border: 0; background: #eef3f5; border-radius: 50%; }
   .drawer-body { padding: 14px 14px 24px; background: #f2f5f7; }
+  .drawer-body .data-table { white-space: normal; font-size: .8125rem; }
+  .drawer-body .data-table th, .drawer-body .data-table td { padding: 10px 8px; }
+  .drawer-body td.charge-line-controls { min-width: 0; width: auto; }
   .drawer-body .payment-summary, .drawer-body .notes-form, .drawer-body .detail-grid, .drawer-body .student-session-card, .drawer-body .weekly-plan-card {
     background: #fff; border-radius: 16px; border: 1px solid rgba(20, 52, 63, .07);
   }

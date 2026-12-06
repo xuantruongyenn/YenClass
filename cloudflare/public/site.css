@@ -239,7 +239,11 @@ a:hover { text-decoration: underline; }
 @media (max-width: 720px) {
   .site-nav { display: none; }
   .mobile-bar { display: flex; }
-  .header-inner { min-height: 60px; padding-top: 8px; padding-bottom: 8px; }
+  .mobile-bar .btn.small { white-space: nowrap; padding: 6px 10px; }
+  .header-inner { min-height: 58px; padding-top: 8px; padding-bottom: 8px; gap: 8px; }
+  .site-brand { font-size: 1.1rem; gap: 9px; }
+  .site-brand small { display: none; }
+  .site-mark { width: 34px; height: 34px; border-radius: 9px; }
   .cta-box { padding: 26px 20px; }
   .doc-card { padding: 20px 18px; }
 }

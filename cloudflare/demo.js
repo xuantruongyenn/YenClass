@@ -4,7 +4,7 @@ const shiftMonth=(month,n)=>{const d=new Date(month+'-15T12:00:00Z');d.setUTCMon
 /** Fictional showcase only: never reads or copies the owner's classroom. */
 export function createShowcaseState(referenceDate=todayVN()) {
  const current=monthOf(referenceDate),previous=shiftMonth(current,-1),next=shiftMonth(current,1),start=previous+'-01';
- const state=emptyState();state.settings={...state.settings,teacherName:'Cô Yến · Dữ liệu mẫu',demo:true,demoReferenceDate:referenceDate};
+ const state=emptyState();state.settings={...state.settings,teacherName:'Hofuda · Dữ liệu mẫu',demo:true,demoReferenceDate:referenceDate};
  state.classes=[
   {id:'demo_k1',name:'Toán K1',subject:'Nền tảng và tư duy toán',days:[1,5],slots:[{day:1,start:'17:00',end:'19:00'},{day:5,start:'18:00',end:'20:00'}],start:'17:00',end:'19:00',rate:100000,color:'#087e8b',startDate:start,active:true},
   {id:'demo_k2',name:'Toán K2',subject:'Đại số và hình học',days:[2,4],slots:[{day:2,start:'17:30',end:'19:30'},{day:4,start:'18:00',end:'20:00'}],start:'17:30',end:'19:30',rate:120000,color:'#b68b43',startDate:start,active:true},
@@ -40,7 +40,7 @@ export function createShowcaseState(referenceDate=todayVN()) {
  const pastSource=pastK1.find(s=>pastTarget&&s.date<=pastTarget.date);
  if(pastSource&&pastTarget){addMakeup(state,pastSource.id,'demo_hs03',pastTarget.id);setAttendance(state,pastTarget.id,'demo_hs03','present');}
  const moved=future.find(s=>s.classId==='demo_k1'&&!s.kind&&s.id!==join?.id);
- if(moved){moved.date=shiftDay(moved.originalDate,1);moved.start='20:15';moved.end='21:30';moved.rescheduleNote='Cô có việc, chuyển sang ngày hôm sau (tình huống mẫu).';}
+ if(moved){moved.date=shiftDay(moved.originalDate,1);moved.start='20:15';moved.end='21:30';moved.rescheduleNote='Giáo viên có việc, chuyển sang ngày hôm sau (tình huống mẫu).';}
  const cancelled=future.find(s=>s.classId==='demo_k3'&&!s.kind);if(cancelled)cancelled.status='cancelled';
  for(const s of state.sessions.filter(s=>s.date===referenceDate&&s.status==='scheduled')) {
   s.topic='Ôn lại kiến thức và luyện bài vận dụng (mẫu).';s.homeworkAssigned=true;s.homework='Làm bài 1–4 trong phiếu số 6.';

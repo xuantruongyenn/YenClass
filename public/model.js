@@ -23,7 +23,7 @@ export function todayVN(now = new Date()) {
 }
 export function monthOf(date = todayVN()) { return date.slice(0, 7); }
 export function emptyState() {
-  return { version: 1, classes: [], students: [], sessions: [], invoices: [], supplementaryPlans: [], settings: { name: 'Lớp cô Yến', teacherName: 'Cô Yến', currency: 'VND', timezone: TIME_ZONE, billingMode: 'attendance' } };
+  return { version: 1, classes: [], students: [], sessions: [], invoices: [], supplementaryPlans: [], settings: { name: 'Hofuda', teacherName: 'Giáo viên', currency: 'VND', timezone: TIME_ZONE, billingMode: 'attendance' } };
 }
 export function sessionIsSupplementary(session) { return session?.kind === 'supplementary'; }
 export function sessionLabel(state, sessionOrId) {
@@ -631,7 +631,7 @@ export function validateState(state) {
 
 export function demoState() {
   const state = emptyState();
-  state.settings = { ...state.settings, teacherName: 'Cô Yến', demo: true };
+  state.settings = { ...state.settings, teacherName: 'Hofuda · Minh họa', demo: true };
   state.classes = [
     { id: 'lop_a', name: 'Toán 6 · Lớp A', subject: 'Toán lớp 6', color: '#3b8871', days: [2, 4], start: '17:30', end: '19:30', rate: 120000, startDate: '2026-11-01', active: true },
     { id: 'lop_b', name: 'Toán 7 · Lớp B', subject: 'Toán lớp 7', color: '#b68b43', days: [1, 5], start: '18:00', end: '20:00', rate: 150000, startDate: '2026-11-01', active: true },
@@ -668,7 +668,7 @@ export function demoState() {
   const target = state.sessions.find(s => s.classId === 'lop_b' && s.date === '2026-11-20');
   addMakeup(state, source.id, 'linh', target.id);
   const moved = state.sessions.find(s => s.classId === 'lop_b' && s.date === '2026-11-23');
-  moved.date = '2026-11-24'; moved.start = '19:45'; moved.end = '21:15'; moved.rescheduleNote = 'Cô có việc gia đình, học bù sang tối thứ Ba.';
+  moved.date = '2026-11-24'; moved.start = '19:45'; moved.end = '21:15'; moved.rescheduleNote = 'Giáo viên có việc gia đình, học bù sang tối thứ Ba.';
   const today = state.sessions.find(s => s.date === '2026-11-18');
   today.topic = 'Giải hệ phương trình bằng phương pháp thế';
   today.homework = 'Phiếu luyện tập số 4, bài 1–6';

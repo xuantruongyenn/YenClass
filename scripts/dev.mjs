@@ -53,5 +53,5 @@ const server = http.createServer(async (req, res) => {
     res.end('Preview request failed');
   }
 });
-server.listen(port, host, () => console.log(`Lớp cô Yến preview listening at http://${host}:${port}`));
+server.listen(port, host, () => console.log(`Hofuda preview listening at http://${host}:${port}`));
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => server.close(() => { sqlite.close(); process.exit(0); }));

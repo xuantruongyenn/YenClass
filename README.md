@@ -1,8 +1,8 @@
-# Lớp cô Yến
+# Hofuda (Học phụ đạo)
 
 Ứng dụng web tiếng Việt quản lý lớp học thêm, lịch học, điểm danh, học bù, bài tập và học phí theo số buổi thực học.
 
-- App độc lập: https://lopcoyen.truongdx.id.vn
+- App độc lập: https://hofuda.truongdx.id.vn
 - Đường dẫn Cloudflare dự phòng: https://lopcoyen-truongdx.pages.dev
 - App Sites cũ để xuất/đối chiếu dữ liệu: https://lop-nho-hoc-phi-18b.xuantruongyen.chatgpt.site
 - Kho mã nguồn riêng tư: https://github.com/xuantruongyenn/YenClass
@@ -13,13 +13,13 @@ Database độc lập tách khỏi database Sites cũ. Cần xuất bản sao l�
 
 ## Dùng thử demo
 
-Mở https://lopcoyen.truongdx.id.vn/login rồi bấm **Dùng thử demo**. Tài khoản chia sẻ công khai: `demo`, mật khẩu `LopCoYen@2026`. Mỗi lần đăng nhập có sổ mẫu riêng trong 2 giờ, lưu bằng D1, không đọc hoặc ghi sổ thật. Đăng xuất xóa sổ của phiên đó; các phiên hết hạn được dọn khi có lần đăng nhập tiếp theo. Tài khoản demo không được đổi mật khẩu dùng chung.
+Mở https://hofuda.truongdx.id.vn/login rồi bấm **Dùng thử demo**. Tài khoản chia sẻ công khai: `demo`, mật khẩu `LopCoYen@2026`. Mỗi lần đăng nhập có sổ mẫu riêng trong 2 giờ, lưu bằng D1, không đọc hoặc ghi sổ thật. Đăng xuất xóa sổ của phiên đó; các phiên hết hạn được dọn khi có lần đăng nhập tiếp theo. Tài khoản demo không được đổi mật khẩu dùng chung.
 
 Mẫu gồm 18 học sinh giả lập, 3 lớp chính, 3 lịch phụ đạo cố định, phụ đạo lẻ/học ghép, học bù, đổi/hủy lịch, điểm danh, bài tập, khoản học liệu, phiếu đã/chưa thông báo và các mức thanh toán. Lịch theo tháng trước, hiện tại và tháng sau tại Việt Nam. Bấm **Khôi phục mẫu** để làm lại sổ của phiên hiện tại. Thông tin liên hệ để trống và tên được đánh dấu “mẫu”.
 
 ## Tài khoản giáo viên và sổ riêng
 
-Mở https://lopcoyen.truongdx.id.vn/register hoặc bấm **Tạo tài khoản giáo viên** tại trang đăng nhập. Nhập tên thầy/cô, tên đăng nhập và mật khẩu tối thiểu 12 ký tự. Đăng ký xong mở ngay sổ trống riêng; mỗi tài khoản dùng đầy đủ lớp học, học sinh, lịch, điểm danh, học phí và sao lưu/nhập dữ liệu. Đăng nhập lại cùng tài khoản trên thiết bị khác để dùng tiếp sổ đó. Đăng ký không yêu cầu email; tài khoản cũ vẫn có thể đăng nhập bằng email đã được cấp.
+Mở https://hofuda.truongdx.id.vn/register hoặc bấm **Tạo tài khoản giáo viên** tại trang đăng nhập. Nhập tên thầy/cô, tên đăng nhập và mật khẩu tối thiểu 12 ký tự. Đăng ký xong mở ngay sổ trống riêng; mỗi tài khoản dùng đầy đủ lớp học, học sinh, lịch, điểm danh, học phí và sao lưu/nhập dữ liệu. Đăng nhập lại cùng tài khoản trên thiết bị khác để dùng tiếp sổ đó. Đăng ký không yêu cầu email; tài khoản cũ vẫn có thể đăng nhập bằng email đã được cấp.
 
 Server chọn sổ từ phiên đăng nhập đã xác thực. Sổ gốc của tài khoản hiện tại giữ nguyên tại `classroom`; tài khoản mới lưu ở `teacher:<ID ngẫu nhiên của tài khoản>`. Demo tiếp tục tách theo từng phiên. Đổi tài khoản ở tab khác sẽ chặn lần lưu từ tab còn giữ sổ cũ và yêu cầu tải lại trang. Không có chức năng chia sẻ sổ giữa các tài khoản hoặc phân cấp quyền trong một sổ.
 

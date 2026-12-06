@@ -1,4 +1,4 @@
-# Lớp cô Yến chạy độc lập
+# Hofuda chạy độc lập
 
 Bản này chạy trên Cloudflare Pages Functions và D1 của chủ app. Không dùng Sites, tài khoản ChatGPT hay API OpenAI để vận hành. Subdomain ngoài Cloudflare dùng CNAME nên không cần đổi nameserver của `truongdx.id.vn`.
 
@@ -36,7 +36,7 @@ Sau khi thêm hostname vào Pages Custom domains, thêm CNAME ở ZoneDNS:
 
 | Loại | Tên | Đích |
 | --- | --- | --- |
-| CNAME | lopcoyen | lopcoyen-truongdx.pages.dev |
+| CNAME | hofuda | lopcoyen-truongdx.pages.dev |
 
 Chờ Pages xác nhận hostname và chứng chỉ HTTPS. Không chỉ tạo CNAME mà bỏ qua bước khai báo hostname trong Pages. Không thay các bản ghi Google Sites của `www.truongdx.id.vn`.
 

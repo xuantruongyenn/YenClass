@@ -12,7 +12,7 @@ function fixture() {
     async first() { return sqlite.prepare(sql).get(...params) || null; },
     async run() { const result = sqlite.prepare(sql).run(...params); return { meta: { changes: result.changes } }; },
   }; } }; } };
-  const worker = createWorker({ '/index.html': { body: '<h1>Lớp cô Yến</h1>', type: 'text/html; charset=utf-8' } });
+  const worker = createWorker({ '/index.html': { body: '<h1>Hofuda</h1>', type: 'text/html; charset=utf-8' } });
   const request = (method = 'GET', data, headerPatch = {}) => {
     const headers = { 'oai-authenticated-user-id': 'owner', origin: 'https://classroom.test', 'content-type': 'application/json', ...headerPatch };
     for (const [key, value] of Object.entries(headers)) if (value === null) delete headers[key];

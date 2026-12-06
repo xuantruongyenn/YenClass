@@ -16,7 +16,7 @@ async function init(){
  try{const status=await api('status'),registering=new URL(location.href).pathname==='/register';
  if(!status.authenticated){
   $('#login-form').hidden=registering;$('#register-form').hidden=!registering;
-  if(registering){document.title='Tạo tài khoản · Lớp cô Yến';$('#description').textContent='Một tài khoản cho việc dạy thêm của riêng thầy/cô.';}
+  if(registering){document.title='Tạo tài khoản · Hofuda';$('#description').textContent='Một tài khoản cho việc dạy thêm của riêng thầy/cô.';}
   return;
  }
  currentUsername=status.username;

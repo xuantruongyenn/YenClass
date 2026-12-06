@@ -24,7 +24,7 @@
   <p id="message" role="status" aria-live="polite"></p>
   <form id="login-form" hidden>
     <label>Tên đăng nhập hoặc email<input name="username" autocomplete="username" required maxlength="120" autofocus></label>
-    <label>Mật khẩu<span class="pw-wrap"><input type="password" name="password" autocomplete="current-password" required maxlength="200"><button type="button" class="pw-toggle" aria-label="Hiện mật khẩu">Hiện</button></span></label>
+    <label><span class="label-row"><span>Mật khẩu</span><a class="inline-link" href="/forgot">Quên mật khẩu?</a></span><span class="pw-wrap"><input type="password" name="password" autocomplete="current-password" required maxlength="200"><button type="button" class="pw-toggle" aria-label="Hiện mật khẩu">Hiện</button></span></label>
     <button type="submit">Đăng nhập</button>
     <a class="auth-switch" href="/register">Chưa có tài khoản? Tạo tài khoản giáo viên</a>
     <div class="auth-divider"><span>Khám phá trước</span></div>
@@ -32,18 +32,28 @@
     <small>Dữ liệu mẫu riêng cho mỗi phiên, có thể khôi phục bất cứ lúc nào.</small>
   </form>
   <form id="register-form" hidden>
-    <p class="notice">Tạo sổ lớp riêng để quản lý lớp học, học sinh và học phí của thầy/cô.</p>
+    <p class="notice">Tạo sổ lớp riêng miễn phí. Sau khi đăng ký, Hofuda cấp <strong>Mã khôi phục 1 lần</strong> để bạn tự lấy lại mật khẩu nếu quên.</p>
     <label>Tên thầy/cô<input name="displayName" autocomplete="name" required maxlength="80" placeholder="Ví dụ: Cô Mai"></label>
     <label>Tên đăng nhập<input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required minlength="3" maxlength="32" pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{2,31}" placeholder="Ví dụ: co.mai"><small>3–32 ký tự, chữ không dấu, số, dấu chấm, gạch dưới hoặc gạch ngang.</small></label>
-    <label>Mật khẩu<span class="pw-wrap"><input type="password" name="password" autocomplete="new-password" required minlength="12" maxlength="200"><button type="button" class="pw-toggle" aria-label="Hiện mật khẩu">Hiện</button></span><small>Tối thiểu 12 ký tự. Nên dùng một câu dễ nhớ.</small></label>
+    <label>Email <span class="opt-tag">(tùy chọn)</span><input type="email" name="email" autocomplete="email" maxlength="120" placeholder="Ví dụ: comai@gmail.com"><small>Dùng để đăng nhập thay cho tên đăng nhập và ghi nhận thông tin liên hệ.</small></label>
+    <label>Mật khẩu<span class="pw-wrap"><input type="password" name="password" data-meter="reg-meter" autocomplete="new-password" required minlength="12" maxlength="200"><button type="button" class="pw-toggle" aria-label="Hiện mật khẩu">Hiện</button></span><div class="pw-meter" id="reg-meter" data-level="0" aria-live="polite"><span class="pw-bars"><i></i><i></i><i></i><i></i></span><small class="pw-label">Tối thiểu 12 ký tự. Nên dùng một câu dễ nhớ.</small></div></label>
     <label>Nhập lại mật khẩu<span class="pw-wrap"><input type="password" name="confirmPassword" autocomplete="new-password" required minlength="12" maxlength="200"><button type="button" class="pw-toggle" aria-label="Hiện mật khẩu">Hiện</button></span></label>
     <button type="submit">Tạo tài khoản &amp; mở sổ lớp</button>
     <a class="auth-switch" href="/login">Đã có tài khoản? Đăng nhập</a>
   </form>
+  <form id="forgot-form" hidden>
+    <p class="notice">Nhập tên đăng nhập (hoặc email) và <strong>Mã khôi phục</strong> bạn đã lưu khi tạo tài khoản để đặt lại mật khẩu mới.</p>
+    <label>Tên đăng nhập hoặc email<input name="username" autocomplete="username" required maxlength="120" placeholder="Ví dụ: co.mai hoặc comai@gmail.com"></label>
+    <label>Mã khôi phục<input name="recoveryKey" class="mono" autocomplete="off" autocapitalize="characters" spellcheck="false" required maxlength="40" placeholder="HFDA-XXXX-XXXX-XXXX-XXXX"><small>Không phân biệt chữ hoa/thường hay dấu gạch ngang. Sau khi khôi phục, mã cũ sẽ đổi sang mã mới.</small></label>
+    <label>Mật khẩu mới<span class="pw-wrap"><input type="password" name="newPassword" data-meter="forgot-meter" autocomplete="new-password" required minlength="12" maxlength="200"><button type="button" class="pw-toggle" aria-label="Hiện mật khẩu">Hiện</button></span><div class="pw-meter" id="forgot-meter" data-level="0" aria-live="polite"><span class="pw-bars"><i></i><i></i><i></i><i></i></span><small class="pw-label">Tối thiểu 12 ký tự. Nên dùng một câu dễ nhớ.</small></div></label>
+    <label>Nhập lại mật khẩu mới<span class="pw-wrap"><input type="password" name="confirmPassword" autocomplete="new-password" required minlength="12" maxlength="200"><button type="button" class="pw-toggle" aria-label="Hiện mật khẩu">Hiện</button></span></label>
+    <button type="submit">Đặt lại mật khẩu &amp; mở sổ lớp</button>
+    <a class="auth-switch" href="/login">Quay lại đăng nhập</a>
+  </form>
   <form id="password-form" hidden>
     <p class="notice" id="password-notice">Đổi mật khẩu để bảo vệ sổ lớp của bạn.</p>
     <label>Mật khẩu hiện tại<span class="pw-wrap"><input type="password" name="oldPassword" autocomplete="current-password" required maxlength="200"><button type="button" class="pw-toggle" aria-label="Hiện mật khẩu">Hiện</button></span></label>
-    <label>Mật khẩu mới<span class="pw-wrap"><input type="password" name="newPassword" autocomplete="new-password" required minlength="12" maxlength="200"><button type="button" class="pw-toggle" aria-label="Hiện mật khẩu">Hiện</button></span><small>Tối thiểu 12 ký tự. Nên dùng một câu dễ nhớ.</small></label>
+    <label>Mật khẩu mới<span class="pw-wrap"><input type="password" name="newPassword" data-meter="pw-meter" autocomplete="new-password" required minlength="12" maxlength="200"><button type="button" class="pw-toggle" aria-label="Hiện mật khẩu">Hiện</button></span><div class="pw-meter" id="pw-meter" data-level="0" aria-live="polite"><span class="pw-bars"><i></i><i></i><i></i><i></i></span><small class="pw-label">Tối thiểu 12 ký tự. Nên dùng một câu dễ nhớ.</small></div></label>
     <label>Nhập lại mật khẩu mới<span class="pw-wrap"><input type="password" name="confirmPassword" autocomplete="new-password" required minlength="12" maxlength="200"><button type="button" class="pw-toggle" aria-label="Hiện mật khẩu">Hiện</button></span></label>
     <button type="submit">Lưu mật khẩu mới</button>
   </form>

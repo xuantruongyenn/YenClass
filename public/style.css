@@ -331,6 +331,11 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--teal); width: 
 .padded h3 svg { width: 19px; height: 19px; color: var(--teal); flex-shrink: 0; }
 .padded .quick-actions { padding: 0; }
 .padded .quick-actions + .quick-actions { margin-top: 12px; }
+.account-meta { display: grid; gap: 8px; padding: 12px 14px; margin: 12px 0 14px; border-radius: 10px; background: #f6faf9; border: 1px solid #dfe9e7; }
+.account-meta > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: var(--font-label); }
+.account-meta span:first-child { color: #5e7a86; }
+.account-meta strong { color: #244552; font-weight: 600; overflow-wrap: anywhere; }
+.recovery-key-box { margin: 16px 0; padding: 18px 16px; border-radius: 10px; background: #eef7f6; border: 1.5px dashed #5ba3ac; text-align: center; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 1.18rem; font-weight: 700; letter-spacing: 1px; color: #0f4c55; word-break: break-all; user-select: all; }
 .guide-list { padding: 4px 24px; }
 .guide-list > div { display: flex; align-items: flex-start; gap: 19px; padding: 25px 0; border-bottom: 1px solid #e7eef1; }
 .guide-list > div:last-child { border-bottom: 0; }

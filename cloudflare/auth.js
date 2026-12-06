@@ -21,6 +21,22 @@ const unhex = value => Uint8Array.from(value.match(/../g),x=>parseInt(x,16));
 const randomHex = length => hex(crypto.getRandomValues(new Uint8Array(length)));
 const validHex = (value,length) => typeof value==='string'&&value.length===length&&/^[a-f0-9]+$/.test(value);
 const sha256 = async value => hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value)));
+const RECOVERY_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+export function generateRecoveryKey() {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  let raw = '';
+  for (let i = 0; i < 16; i++) raw += RECOVERY_ALPHABET[bytes[i] & 31];
+  return `HFDA-${raw.slice(0,4)}-${raw.slice(4,8)}-${raw.slice(8,12)}-${raw.slice(12,16)}`;
+}
+export function normalizeRecoveryKey(value) {
+  if (typeof value !== 'string') return null;
+  const clean = value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const body = clean.startsWith('HFDA') ? clean.slice(4) : clean;
+  return /^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{16}$/.test(body) ? 'HFDA' + body : null;
+}
+export const recoveryVerifier = (normalizedKey, salt) => sha256('recovery:' + salt + ':' + normalizedKey);
+const normalizeEmail = value => typeof value === 'string' ? value.trim().toLowerCase() : '';
+const validEmail = value => value.length >= 5 && value.length <= 120 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value);
 export const passwordVerifier = (proof,salt) => sha256(salt+':'+proof);
 export async function passwordProof(password,salt) {
   const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveBits']);
@@ -65,7 +81,28 @@ export function createPasswordApp(core,authAssets,{now=()=>Date.now(),makeDemoSt
   }
   async function findAccount(DB,login) {
     const legacy=await DB.prepare('SELECT * FROM auth_users WHERE lower(username)=? OR lower(email)=?').bind(login,login).first();
-    return legacy?{...legacy,auth_source:'legacy'}:await DB.prepare('SELECT '+teacherFields+' FROM teacher_accounts WHERE username=? COLLATE NOCASE').bind(login).first();
+    if(legacy)return {...legacy,auth_source:'legacy'};
+    const teacher=await DB.prepare('SELECT '+teacherFields+' FROM teacher_accounts WHERE username=? COLLATE NOCASE').bind(login).first();
+    if(teacher){
+      const rec=await DB.prepare("SELECT email FROM account_recovery WHERE user_id=? AND auth_source='teacher'").bind(teacher.id).first();
+      return rec?.email?{...teacher,email:rec.email}:teacher;
+    }
+    if(login.includes('@')){
+      const rec=await DB.prepare("SELECT user_id, email FROM account_recovery WHERE lower(email)=? AND auth_source='teacher'").bind(login).first();
+      if(rec){
+        const byEmail=await DB.prepare('SELECT '+teacherFields+' FROM teacher_accounts WHERE id=?').bind(rec.user_id).first();
+        if(byEmail)return {...byEmail,email:rec.email};
+      }
+    }
+    return null;
+  }
+  async function emailTaken(DB,email,excludeUser=null) {
+    if(!email)return false;
+    const legacy=await DB.prepare('SELECT id FROM auth_users WHERE lower(email)=?').bind(email).first();
+    if(legacy&&!(excludeUser&&excludeUser.auth_source!=='teacher'&&legacy.id===excludeUser.id))return true;
+    const rec=await DB.prepare('SELECT user_id, auth_source FROM account_recovery WHERE lower(email)=?').bind(email).first();
+    if(rec&&!(excludeUser&&rec.user_id===excludeUser.id&&rec.auth_source===(excludeUser.auth_source==='teacher'?'teacher':'legacy')))return true;
+    return false;
   }
   async function newSession(DB,user,time,auth,quota) {
     const store=core.bookStore(DB);
@@ -119,26 +156,54 @@ export function createPasswordApp(core,authAssets,{now=()=>Date.now(),makeDemoSt
         if(path==='/api/auth/register'&&request.method==='POST') {
           if(await currentUser(request,DB,time,auth))return json({error:'Hãy đăng xuất trước khi tạo tài khoản khác.'},409);
           if(quota)return json(quota,503,{'retry-after':String(quota.writeBlockedUntil-time)});
-          const data=await bodyJSON(request),username=typeof data?.username==='string'?data.username.trim().toLowerCase():'',displayName=typeof data?.displayName==='string'?data.displayName.trim():'';
+          const data=await bodyJSON(request),username=typeof data?.username==='string'?data.username.trim().toLowerCase():'',displayName=typeof data?.displayName==='string'?data.displayName.trim():'',email=normalizeEmail(data?.email);
           if(!/^[a-z0-9][a-z0-9._-]{2,31}$/.test(username)||['owner','admin','administrator','root','system','demo'].includes(username))return json({error:'Tên đăng nhập cần 3–32 ký tự: chữ không dấu, số, dấu chấm, gạch dưới hoặc gạch ngang. Hãy chọn tên khác nếu tên này được dành riêng.'},400);
           if(!displayName||displayName.length>80||/[\u0000-\u001f\u007f]/.test(displayName))return json({error:'Nhập tên thầy/cô từ 1 đến 80 ký tự.'},400);
+          if(email&&!validEmail(email))return json({error:'Email không đúng định dạng.'},400);
           if(!validHex(data?.salt,32)||!validHex(data?.proof,64)||/^0+$/.test(data.proof))return json({error:'Thông tin mật khẩu không hợp lệ. Hãy tải lại trang.'},400);
           const ip=request.headers.get('cf-connecting-ip')||'unknown';
           if(!auth)await DB.prepare('DELETE FROM auth_rate_limits WHERE reset_at<=?').bind(time).run();
           const retry=Math.max(...await Promise.all([reserveAttempt(DB,'signup:ip:'+await sha256(ip),time,5,3600,auth),reserveAttempt(DB,'signup:global',time,100,3600,auth)]));
           if(retry>0)return json({error:'Đã tạo hoặc thử tạo nhiều tài khoản. Vui lòng thử lại sau.',retryAfter:retry},429,{'retry-after':String(retry)});
           if(await findAccount(DB,username))return json({error:'Tên đăng nhập đã có người sử dụng. Hãy chọn tên khác.'},409);
+          if(email&&await emailTaken(DB,email))return json({error:'Email này đã được dùng cho tài khoản khác.'},409);
           const id=crypto.randomUUID(),createdAt=new Date(now()).toISOString(),verifierSalt=randomHex(32),verifier=await passwordVerifier(data.proof,verifierSalt),token=randomHex(32);
+          const recoveryKey=generateRecoveryKey(),recSalt=randomHex(32),recVerifier=await recoveryVerifier(normalizeRecoveryKey(recoveryKey),recSalt);
           const state=emptyState();state.settings={...state.settings,teacherName:displayName,name:'Sổ lớp của '+displayName};
           try {
-            // D1 batch is a transaction: account, private book and session commit together.
+            // D1 batch is a transaction: account, recovery record, private book and session commit together.
             await DB.batch([
               DB.prepare('INSERT INTO teacher_accounts (id,username,client_salt,verifier_salt,verifier,created_at) VALUES (?,?,?,?,?,?)').bind(id,username,data.salt,verifierSalt,verifier,createdAt),
+              DB.prepare("INSERT INTO account_recovery (user_id,auth_source,email,recovery_salt,recovery_verifier,created_at,updated_at) VALUES (?,'teacher',?,?,?,?,?)").bind(id,email||null,recSalt,recVerifier,createdAt,createdAt),
               ...await core.bookStore(DB).createStatements('teacher:'+id,state,1,createdAt),
               DB.prepare('INSERT INTO teacher_sessions (token_hash,user_id,password_version,created_at,expires_at) VALUES (?,?,1,?,?)').bind(await sha256(token),id,time,time+SESSION_SECONDS)
             ]);
-          }catch(error){if(await findAccount(DB,username))return json({error:'Tên đăng nhập đã có người sử dụng. Hãy chọn tên khác.'},409);throw error;}
-          return json({ok:true,username,mustChangePassword:false},201,{'set-cookie':cookie(token)});
+          }catch(error){if(await findAccount(DB,username))return json({error:'Tên đăng nhập đã có người sử dụng. Hãy chọn tên khác.'},409);if(email&&await emailTaken(DB,email))return json({error:'Email này đã được dùng cho tài khoản khác.'},409);throw error;}
+          return json({ok:true,username,email,mustChangePassword:false,recoveryKey},201,{'set-cookie':cookie(token)});
+        }
+        if(path==='/api/auth/recover'&&request.method==='POST') {
+          if(quota)return json(quota,503,{'retry-after':String(quota.writeBlockedUntil-time)});
+          const data=await bodyJSON(request),ip=request.headers.get('cf-connecting-ip')||'unknown';
+          if(!auth)await DB.prepare('DELETE FROM auth_rate_limits WHERE reset_at<=?').bind(time).run();
+          const login=typeof data?.username==='string'?data.username.trim().toLowerCase():'';
+          if(!login||!validHex(data?.newSalt,32)||!validHex(data?.newProof,64)||/^0+$/.test(data.newProof))return json({error:'Thông tin khôi phục hoặc mật khẩu mới không hợp lệ.'},400);
+          const owner=await findAccount(DB,login);
+          const bucket=owner?.id||'unknown';
+          const retry=Math.max(...await Promise.all([reserveAttempt(DB,'recover:ip:'+await sha256(ip),time,5,900,auth),reserveAttempt(DB,'recover:account:'+bucket,time,5,900,auth)]));
+          if(retry>0)return json({error:'Bạn đã thử khôi phục quá nhiều lần. Vui lòng thử lại sau 15 phút.',retryAfter:retry},429,{'retry-after':String(retry)});
+          const normKey=normalizeRecoveryKey(data?.recoveryKey);
+          const src=owner?.auth_source==='teacher'?'teacher':'legacy';
+          const rec=owner&&owner.role!=='demo'?await DB.prepare('SELECT * FROM account_recovery WHERE user_id=? AND auth_source=?').bind(owner.id,src).first():null;
+          const candidate=await recoveryVerifier(normKey||'INVALID',rec?.recovery_salt||'0'.repeat(64));
+          const correct=Boolean(owner&&owner.role!=='demo'&&normKey&&rec&&await equalVerifier(candidate,rec.recovery_verifier));
+          if(!correct)return json({error:'Tên đăng nhập/email hoặc mã khôi phục không đúng.'},401);
+          const salt=randomHex(32),verifier=await passwordVerifier(data.newProof,salt),nowIso=new Date(now()).toISOString();
+          const nextKey=generateRecoveryKey(),nextRecSalt=randomHex(32),nextRecVerifier=await recoveryVerifier(normalizeRecoveryKey(nextKey),nextRecSalt);
+          const result=await DB.prepare('UPDATE '+accountTable(owner)+' SET client_salt=?,verifier_salt=?,verifier=?,password_version=password_version+1'+(owner.auth_source==='teacher'?'':',must_change_password=0')+' WHERE id=? AND password_version=?').bind(data.newSalt,salt,verifier,owner.id,owner.password_version).run();
+          if(!result.meta?.changes)return json({error:'Tài khoản vừa thay đổi. Vui lòng thử lại.'},409);
+          await DB.prepare('UPDATE account_recovery SET recovery_salt=?,recovery_verifier=?,updated_at=? WHERE user_id=? AND auth_source=?').bind(nextRecSalt,nextRecVerifier,nowIso,owner.id,src).run();
+          await DB.prepare('DELETE FROM '+sessionTable(owner)+' WHERE user_id=?').bind(owner.id).run();
+          return json({ok:true,username:owner.username,recoveryKey:nextKey},200,{'set-cookie':await newSession(DB,{...owner,password_version:owner.password_version+1},time,auth,quota)});
         }
         if(path==='/api/auth/login'&&request.method==='POST') {
           const data=await bodyJSON(request),ip=request.headers.get('cf-connecting-ip')||'unknown';
@@ -177,10 +242,57 @@ export function createPasswordApp(core,authAssets,{now=()=>Date.now(),makeDemoSt
           await DB.prepare('DELETE FROM '+sessionTable(user)+' WHERE user_id=?').bind(user.id).run();
           return json({ok:true},200,{'set-cookie':await newSession(DB,{...user,password_version:user.password_version+1},time,auth,quota)});
         }
+        if(path==='/api/auth/account'&&request.method==='GET') {
+          if(!user)return json({error:'Vui lòng đăng nhập.'},401);
+          if(user.role==='demo')return json({username:user.username,email:'',hasRecoveryKey:false,recoveryUpdatedAt:null,demoAccount:true});
+          const src=user.auth_source==='teacher'?'teacher':'legacy';
+          const rec=await DB.prepare('SELECT email, updated_at FROM account_recovery WHERE user_id=? AND auth_source=?').bind(user.id,src).first();
+          return json({username:user.username,email:rec?.email||user.email||'',hasRecoveryKey:Boolean(rec),recoveryUpdatedAt:rec?.updated_at||null,demoAccount:false});
+        }
+        if(path==='/api/auth/recovery/regenerate'&&request.method==='POST') {
+          if(!user)return json({error:'Vui lòng đăng nhập.'},401);
+          if(user.role==='demo')return json({error:'Tài khoản demo không hỗ trợ mã khôi phục.'},403);
+          if(quota)return json(quota,503,{'retry-after':String(quota.writeBlockedUntil-time)});
+          const data=await bodyJSON(request);
+          if(!validHex(data?.currentProof,64))return json({error:'Vui lòng nhập mật khẩu hiện tại.'},400);
+          const retry=await reserveAttempt(DB,'password:'+user.id,time,10,900,auth);if(retry>0)return json({error:'Đã thử quá nhiều lần. Vui lòng thử lại sau.'},429,{'retry-after':String(retry)});
+          if(!await equalVerifier(await passwordVerifier(data.currentProof,user.verifier_salt),user.verifier))return json({error:'Mật khẩu hiện tại không đúng.'},401);
+          const src=user.auth_source==='teacher'?'teacher':'legacy',nowIso=new Date(now()).toISOString();
+          const nextKey=generateRecoveryKey(),recSalt=randomHex(32),recVerifier=await recoveryVerifier(normalizeRecoveryKey(nextKey),recSalt);
+          const existing=await DB.prepare('SELECT email FROM account_recovery WHERE user_id=? AND auth_source=?').bind(user.id,src).first();
+          const emailVal=existing?.email||(src==='legacy'?user.email||null:null);
+          await DB.prepare('INSERT INTO account_recovery (user_id,auth_source,email,recovery_salt,recovery_verifier,created_at,updated_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(user_id,auth_source) DO UPDATE SET recovery_salt=excluded.recovery_salt,recovery_verifier=excluded.recovery_verifier,updated_at=excluded.updated_at')
+            .bind(user.id,src,emailVal,recSalt,recVerifier,nowIso,nowIso).run();
+          return json({ok:true,recoveryKey:nextKey,recoveryUpdatedAt:nowIso});
+        }
+        if(path==='/api/auth/email'&&request.method==='POST') {
+          if(!user)return json({error:'Vui lòng đăng nhập.'},401);
+          if(user.role==='demo')return json({error:'Tài khoản demo không hỗ trợ cập nhật email.'},403);
+          if(quota)return json(quota,503,{'retry-after':String(quota.writeBlockedUntil-time)});
+          const data=await bodyJSON(request),email=normalizeEmail(data?.email);
+          if(!validHex(data?.currentProof,64))return json({error:'Vui lòng nhập mật khẩu hiện tại.'},400);
+          if(email&&!validEmail(email))return json({error:'Email không đúng định dạng.'},400);
+          const retry=await reserveAttempt(DB,'password:'+user.id,time,10,900,auth);if(retry>0)return json({error:'Đã thử quá nhiều lần. Vui lòng thử lại sau.'},429,{'retry-after':String(retry)});
+          if(!await equalVerifier(await passwordVerifier(data.currentProof,user.verifier_salt),user.verifier))return json({error:'Mật khẩu hiện tại không đúng.'},401);
+          if(email&&await emailTaken(DB,email,user))return json({error:'Email này đã được dùng cho tài khoản khác.'},409);
+          const src=user.auth_source==='teacher'?'teacher':'legacy',nowIso=new Date(now()).toISOString();
+          if(src==='legacy'){
+            if(!email)return json({error:'Tài khoản chính cần giữ một địa chỉ email hợp lệ.'},400);
+            await DB.prepare('UPDATE auth_users SET email=? WHERE id=?').bind(email,user.id).run();
+            await DB.prepare('UPDATE account_recovery SET email=?,updated_at=? WHERE user_id=? AND auth_source=?').bind(email,nowIso,user.id,src).run();
+          }else{
+            const updated=await DB.prepare('UPDATE account_recovery SET email=?,updated_at=? WHERE user_id=? AND auth_source=?').bind(email||null,nowIso,user.id,src).run();
+            if(!updated.meta?.changes){
+              const recSalt=randomHex(32),recVerifier=await recoveryVerifier(normalizeRecoveryKey(generateRecoveryKey()),recSalt);
+              await DB.prepare('INSERT INTO account_recovery (user_id,auth_source,email,recovery_salt,recovery_verifier,created_at,updated_at) VALUES (?,?,?,?,?,?,?)').bind(user.id,src,email||null,recSalt,recVerifier,nowIso,nowIso).run();
+            }
+          }
+          return json({ok:true,email});
+        }
         return json({error:'Không tìm thấy chức năng.'},404);
       }
       const user=await currentUser(request,DB,time,auth);
-      if((path==='/login'||path==='/register')&&['GET','HEAD'].includes(request.method)) {
+      if((path==='/login'||path==='/register'||path==='/forgot')&&['GET','HEAD'].includes(request.method)) {
         if(path==='/login'&&user&&!user.must_change_password&&!url.searchParams.has('password'))return Response.redirect(url.origin+'/',302);
         return new Response(request.method==='HEAD'?null:authAssets['/login.html'].body,{headers:{...headers,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'self'; script-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}});
       }

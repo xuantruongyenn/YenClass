@@ -11,7 +11,8 @@ export function createShowcaseState(referenceDate=todayVN()) {
   {id:'demo_k3',name:'Luyện thi K3',subject:'Ôn tập và luyện đề',days:[3,6],start:'17:00',end:'19:00',rate:150000,color:'#7e75a8',startDate:start,active:true}
  ];
  const names=['Nguyễn Minh An','Trần Khánh Linh','Lê Hoàng Nam','Phạm Thảo Vy','Vũ Minh Khang','Đỗ Bảo Ngọc','Bùi Gia Phúc','Nguyễn Gia Hân','Trần Minh Đức','Lê Phương Chi','Hoàng Minh Châu','Phan Đức Anh','Đặng Hà My','Ngô Quốc Bảo','Võ Bảo Trâm','Dương Minh Tuấn','Đinh Thùy Dương','Mai Đức Huy'];
- state.students=names.map((name,i)=>({id:'demo_hs'+String(i+1).padStart(2,'0'),name:name+' (mẫu)',classId:state.classes[Math.floor(i/6)].id,parentName:'Phụ huynh mẫu '+String(i+1).padStart(2,'0'),phone:'',joinedAt:start,rate:i===2?90000:i===8?110000:null,active:true}));
+ const parents=['Chị Nguyễn Thu Hà','Anh Trần Quốc Hùng','Chị Lê Thanh Mai','Anh Phạm Văn Dũng','Chị Vũ Ngọc Lan','Anh Đỗ Minh Quang','Chị Bùi Hương Giang','Anh Nguyễn Hoàng Hải','Chị Trần Kim Oanh','Anh Lê Đức Thắng','Chị Hoàng Phương Thảo','Anh Phan Trọng Nghĩa','Chị Đặng Hải Anh','Anh Ngô Văn Sơn','Chị Võ Ngọc Huyền','Anh Dương Quốc Việt','Chị Đinh Thanh Hương','Anh Mai Tuấn Kiệt'];
+ state.students=names.map((name,i)=>({id:'demo_hs'+String(i+1).padStart(2,'0'),name,classId:state.classes[Math.floor(i/6)].id,parentName:parents[i],phone:'',joinedAt:start,rate:i===2?90000:i===8?110000:null,active:true}));
  const plans=[
   {id:'demo_pd_an',title:'Phụ đạo An · Chủ nhật',mode:'private',classId:'demo_k1',days:[7],start:'14:00',end:'15:30',participants:[{studentId:'demo_hs01',rate:180000}]},
   {id:'demo_pd_nhom',title:'Nhóm luyện đề · Tối thứ Tư',mode:'private',classId:'demo_k3',days:[3],start:'19:30',end:'20:30',participants:[{studentId:'demo_hs13',rate:170000},{studentId:'demo_hs14',rate:170000}]},
@@ -30,7 +31,7 @@ export function createShowcaseState(referenceDate=todayVN()) {
   for(const [i,student] of rosterForSession(state,s).entries()) {
    const status=(i+Number(s.date.slice(-2)))%17===0?'absent':'present';setAttendance(state,s.id,student.id,status);
    const a=s.attendance[student.id];a.submitted=status==='present'&&(i+Number(s.date.slice(-2)))%4!==0;a.reviewed=a.submitted&&(i+Number(s.date.slice(-2)))%3!==0;
-   if(status==='absent')a.note='Xin nghỉ có báo trước (tình huống mẫu).';else if(!a.reviewed)a.note='Cần gửi nhận xét sau khi chữa bài (mẫu).';
+   if(status==='absent')a.note='Xin nghỉ có báo trước.';else if(!a.reviewed)a.note='Cần gửi nhận xét sau khi chữa bài.';
   }
  }
  const pastK1=state.sessions.filter(s=>s.classId==='demo_k1'&&!s.kind&&s.date<referenceDate).sort((a,b)=>b.date.localeCompare(a.date));
@@ -40,21 +41,21 @@ export function createShowcaseState(referenceDate=todayVN()) {
  const pastSource=pastK1.find(s=>pastTarget&&s.date<=pastTarget.date);
  if(pastSource&&pastTarget){addMakeup(state,pastSource.id,'demo_hs03',pastTarget.id);setAttendance(state,pastTarget.id,'demo_hs03','present');}
  const moved=future.find(s=>s.classId==='demo_k1'&&!s.kind&&s.id!==join?.id);
- if(moved){moved.date=shiftDay(moved.originalDate,1);moved.start='20:15';moved.end='21:30';moved.rescheduleNote='Giáo viên có việc, chuyển sang ngày hôm sau (tình huống mẫu).';}
+ if(moved){moved.date=shiftDay(moved.originalDate,1);moved.start='20:15';moved.end='21:30';moved.rescheduleNote='Giáo viên có việc, chuyển sang ngày hôm sau.';}
  const cancelled=future.find(s=>s.classId==='demo_k3'&&!s.kind);if(cancelled)cancelled.status='cancelled';
  for(const s of state.sessions.filter(s=>s.date===referenceDate&&s.status==='scheduled')) {
-  s.topic='Ôn lại kiến thức và luyện bài vận dụng (mẫu).';s.homeworkAssigned=true;s.homework='Làm bài 1–4 trong phiếu số 6.';
+  s.topic='Ôn lại kiến thức và luyện bài vận dụng.';s.homeworkAssigned=true;s.homework='Làm bài 1–4 trong phiếu số 6.';
   const students=rosterForSession(state,s);if(students[0])setAttendance(state,s.id,students[0].id,'present');if(students[1])setAttendance(state,s.id,students[1].id,'absent');
  }
  deleteEntity(state,'student','demo_hs18',referenceDate);
  for(const [index,student] of state.students.entries())for(const month of [previous,current]) {
   if(month===current&&index%6===5)continue;
   const invoice=createInvoice(state,student.id,month);invoice.createdAt=referenceDate+'T00:00:00.000Z';
-  if([0,3,7].includes(index))addInvoiceCharge(state,student.id,month,{label:index===0?'Bộ học liệu tháng (mẫu)':index===3?'Sách bài tập (mẫu)':'In phiếu luyện tập (mẫu)',amount:index===0?80000:index===3?120000:50000,date:month+'-01'});
-  if(index===4&&invoice.total>=20000){invoice.lines.push({sessionId:null,date:null,label:'Giảm phí khuyến học (mẫu)',amount:-20000});invoice.total-=20000;}
+  if([0,3,7].includes(index))addInvoiceCharge(state,student.id,month,{label:index===0?'Bộ học liệu tháng':index===3?'Sách bài tập':'In phiếu luyện tập',amount:index===0?80000:index===3?120000:50000,date:month+'-01'});
+  if(index===4&&invoice.total>=20000){invoice.lines.push({sessionId:null,date:null,label:'Giảm phí khuyến học',amount:-20000});invoice.total-=20000;}
   const status=index%5;if(status<3||month===previous)invoice.notifiedAt=referenceDate+'T01:00:00.000Z';
-  if(invoice.total>0&&(status===0||month===previous))recordPayment(invoice,invoice.total,month===previous?previous+'-28':referenceDate,'Chuyển khoản · tình huống mẫu');
-  else if(status===1&&invoice.total>=2000)recordPayment(invoice,Math.floor(invoice.total/2000)*1000,referenceDate,'Đóng trước một phần · mẫu');
+  if(invoice.total>0&&(status===0||month===previous))recordPayment(invoice,invoice.total,month===previous?previous+'-28':referenceDate,'Chuyển khoản');
+  else if(status===1&&invoice.total>=2000)recordPayment(invoice,Math.floor(invoice.total/2000)*1000,referenceDate,'Đóng trước một phần');
   invoice.id='demo_phieu_'+student.id+'_'+month;invoice.payments.forEach((p,i)=>p.id='demo_thu_'+student.id+'_'+month+'_'+i);
  }
  state.sessions.sort((a,b)=>(a.date+a.start).localeCompare(b.date+b.start));validateState(state);return state;

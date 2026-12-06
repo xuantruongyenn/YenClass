@@ -32,7 +32,7 @@ function fixture(t) {
 test('showcase covers recurring/one-off tutoring, makeups, changes, homework and fee states across calendar boundaries',()=>{
  for(const date of ['2026-11-19','2027-01-01','2028-02-29','2026-12-31']) {
   const s=createShowcaseState(date);validateState(s);assert.equal(s.students.length,18);assert.equal(s.classes.length,3);assert.equal(s.supplementaryPlans.length,3);
-  assert.ok(s.students.every(st=>st.name.endsWith('(mẫu)')&&!st.phone));assert.ok(s.students.some(st=>st.active===false));
+  assert.ok(s.students.every(st=>st.name&&!st.name.includes('(mẫu)')&&st.parentName&&!st.phone));assert.ok(s.students.some(st=>st.active===false));
   assert.ok(s.sessions.some(x=>x.kind==='supplementary'&&!x.planId));assert.ok(s.sessions.some(x=>x.planId));assert.ok(s.sessions.some(x=>x.makeups.length));assert.ok(s.sessions.some(x=>x.extras?.length));
   assert.ok(s.sessions.some(x=>x.date!==x.originalDate));assert.ok(s.sessions.some(x=>x.status==='cancelled'));assert.ok(s.sessions.some(x=>x.homeworkAssigned&&Object.values(x.attendance).some(a=>a.reviewed)));
   const invoices=s.invoices.filter(x=>x.month===monthOf(date));assert.ok(invoices.some(x=>x.lines.some(l=>!l.sessionId&&l.amount>0)));assert.ok(invoices.some(x=>!x.notifiedAt));assert.ok(invoices.some(x=>x.notifiedAt&&invoiceBalance(x)>0));assert.ok(invoices.some(x=>x.payments.length&&invoiceBalance(x)===0));

@@ -861,6 +861,11 @@ td.charge-line-controls .actions { gap: 8px; }
 }
 
 .workspace-user>div{min-width:0}.workspace-user strong{overflow-wrap:anywhere}
+.sidebar-demo{margin-bottom:10px;padding:10px 11px;border-radius:10px;background:#ffffff0d;border:1px solid #ffffff1a;display:grid;gap:8px}
+.sidebar-demo strong{display:block;font-size:.78rem;font-weight:650;color:#e6f2f4;line-height:1.3}
+.sidebar-demo small{display:block;font-size:.72rem;color:#9bb7bf;line-height:1.3;margin-top:2px}
+.btn.sidebar-demo-btn{width:100%;min-height:34px;padding:5px 10px;font-size:.78rem;background:#ffffff18;border-color:#ffffff24;color:#eef6f8;box-shadow:none}
+.btn.sidebar-demo-btn:hover{background:#ffffff29;border-color:#ffffff38;color:#fff}
 .sidebar-install{width:100%;margin-bottom:10px;background:#eab56f;color:#112f38;border-color:#eab56f;font-weight:700}
 .sidebar-install:hover{background:#f2c484;border-color:#f2c484}
 .pwa-guide{margin:8px 0 0;padding-left:18px;color:var(--muted);font-size:var(--font-small);line-height:1.65}

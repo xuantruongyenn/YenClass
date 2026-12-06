@@ -57,7 +57,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 24px 0; }
 .brand > span:last-child, .brand > div:last-child { min-width: 0; font-size: 1.38rem; font-weight: 700; line-height: 1.25; letter-spacing: -.5px; }
 .brand strong { font: inherit; display: block; }
 .brand small { display: block; color: #adc5cb; font-size: .72rem; font-weight: 450; line-height: 1.45; letter-spacing: 0; margin-top: 4px; text-transform: none; white-space: normal; }
-.icon-btn.sidebar-close { display: none; width: 40px; min-width: 40px; height: 40px; background: #ffffff14; border-color: #ffffff26; color: #fff; flex-shrink: 0; }
+.icon-btn.sidebar-close { display: none; width: 44px; min-width: 44px; height: 44px; background: #ffffff14; border-color: #ffffff26; color: #fff; flex-shrink: 0; }
 .icon-btn.sidebar-close:hover { background: #ffffff26; border-color: #ffffff44; color: #fff; }
 .nav-section-label, .nav-label, .sidebar-section-label { color: #91b2bc; text-transform: uppercase; font-size: .75rem; letter-spacing: .6px; margin: 0 10px 10px; font-weight: 600; }
 .sidebar nav { display: flex; flex-direction: column; gap: 4px; }
@@ -213,6 +213,14 @@ body.saving .sync-dot { background: #c49349; animation: pulse .9s ease-in-out in
 .data-table th:last-child, .data-table td:last-child { padding-right: 18px; }
 .data-table .record-actions { white-space: nowrap; text-align: right; }
 .data-table .record-actions .btn { white-space: nowrap; }
+.tuition-records { font-size: .875rem; }
+.tuition-records th, .tuition-records td { padding: 12px 8px; }
+.tuition-records th:first-child, .tuition-records td:first-child { padding-left: 14px; }
+.tuition-records th:last-child, .tuition-records td:last-child { padding-right: 14px; }
+.tuition-records .avatar { width: 34px; height: 34px; font-size: .75rem; }
+.tuition-records .name-cell { gap: 9px; }
+.tuition-records .student-name-button { font-size: .875rem; }
+.tuition-records .record-actions .btn { padding: 7px 10px; font-size: .8125rem; }
 .data-table td > strong { font-weight: 550; color: #3d6071; }
 .name-cell { display: flex; align-items: center; gap: 12px; }
 .name-cell > div { min-width: 0; }
@@ -239,6 +247,7 @@ tr:nth-child(4n+4) .avatar { background: #e8f3f4; color: #48858c; }
 .badge.blue { background: #edf0fb; color: #596d9e; }
 
 /* Calendar and class cards */
+.mobile-day, .mobile-day-agenda, .weekday-short { display: none; }
 .calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); min-width: 0; width: 100%; background: #e1e9ed; gap: 1px; }
 .card:has(> .calendar-grid) { overflow: hidden; }
 .calendar-grid > .weekday { background: #f7fafb; text-align: center; padding: 12px 4px; font-size: var(--font-small); font-weight: 600; color: #5c7785; }
@@ -455,9 +464,12 @@ td.charge-line-controls .actions { gap: 8px; }
   .mobile-records .record-actions { padding-top: 4px; }
   .mobile-records .record-actions .btn { width: 100%; }
   .mobile-records td small, .mobile-records td > strong { font-size: .75rem; line-height: 1.45; margin-top: 2px; }
-  .tuition-records tbody tr { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-  .tuition-records tbody tr td:nth-child(2), .tuition-records tbody tr td:nth-child(3), .tuition-records tbody tr td:nth-child(4) { grid-column: span 2; }
-  .tuition-records tbody tr td:nth-child(5), .tuition-records tbody tr td:nth-child(6) { grid-column: span 3; }
+  .tuition-records tbody tr { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+  .tuition-records tbody tr td:nth-child(2) { grid-column: span 3; }
+  .tuition-records tbody tr td:nth-child(3) { grid-column: span 5; }
+  .tuition-records tbody tr td:nth-child(4) { grid-column: span 4; }
+  .tuition-records tbody tr td:nth-child(5), .tuition-records tbody tr td:nth-child(6) { grid-column: span 6; }
+  .mobile-records .money { white-space: nowrap; font-size: .8125rem; }
   .calendar-grid { min-width: 0; width: 100%; grid-template-columns: repeat(7, minmax(0, 1fr)); }
   .calendar-grid > .weekday { padding: 10px 0; font-size: .78rem; font-weight: 700; }
   .weekday-full, .day-cell > .day-number, .day-cell > .calendar-event { display: none; }
@@ -616,7 +628,6 @@ td.charge-line-controls .actions { gap: 8px; }
 @media(max-width:480px){.weekday-slot{align-items:flex-start;flex-direction:column;gap:4px}.slot-times{width:100%}.slot-times label{flex:1}.slot-times input{width:100%;box-sizing:border-box}.schedule-line{flex-wrap:wrap;gap:4px 12px}.toolbar>.tabs{flex-shrink:0}}
 
 /* Compact phone layout: retain readable inputs, tighten the surrounding UI. */
-.mobile-day, .mobile-day-agenda, .weekday-short { display: none; }
 @media screen and (max-width: 760px) {
   :root {
     --font-body: .9375rem;

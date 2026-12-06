@@ -99,7 +99,7 @@ export function createPasswordApp(core,authAssets,{now=()=>Date.now(),makeDemoSt
       const pageKey=PUBLIC_PAGES[path];
       if(pageKey&&authAssets[pageKey])return assetResponse(authAssets[pageKey],request,path,{cache:'public, max-age=300'});
       if(authAssets[path]&&!TEMPLATE_ASSETS.has(path)){
-        const cache=path==='/sw.js'?'no-cache':/\.(png|svg|webmanifest)$/.test(path)?'public, max-age=86400':/\.(css|txt|xml)$/.test(path)&&path!=='/auth.css'?'public, max-age=3600':'no-store';
+        const cache=path==='/sw.js'||path==='/site.css'?'no-cache':/\.(png|svg|webmanifest)$/.test(path)?'public, max-age=86400':/\.(txt|xml)$/.test(path)?'public, max-age=3600':'no-store';
         const extra=path==='/sw.js'?{'service-worker-allowed':'/'}:{};
         return assetResponse(authAssets[path],request,path,{cache,extra});
       }

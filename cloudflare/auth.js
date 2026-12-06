@@ -81,6 +81,10 @@ export function createPasswordApp(core,authAssets,{now=()=>Date.now(),makeDemoSt
   }
   return {async fetch(request,env,ctx) {
     const url=new URL(request.url),path=url.pathname,time=Math.floor(now()/1000),DB=env?.DB,auth=env?.AUTH_STORE,quota=configuredQuota(env,time);
+    if(url.hostname.toLowerCase()==='lopcoyen.truongdx.id.vn'){
+      const target=new URL(request.url);target.protocol='https:';target.hostname='hofuda.truongdx.id.vn';
+      return new Response(null,{status:301,headers:{location:target.toString(),'cache-control':'no-store','x-content-type-options':'nosniff'}});
+    }
     if(url.protocol!=='https:')return json({error:'Vui lòng sử dụng HTTPS.'},400);
     if(path==='/api/health')return core.fetch(request,env,ctx);
     if(authAssets[path]&&['GET','HEAD'].includes(request.method)){const asset=authAssets[path];return new Response(request.method==='HEAD'?null:asset.body,{headers:{...headers,'content-type':asset.type,'content-security-policy':"default-src 'self'; script-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}});}

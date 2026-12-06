@@ -80,3 +80,9 @@ test('malformed/large authentication payloads and HTTP cannot create sessions',a
  const req=new Request('http://classroom.test/api/auth/login',{method:'POST',headers:{origin:'http://classroom.test','content-type':'application/json'},body:JSON.stringify({username:'truong',proof})});assert.equal((await f.app.fetch(req,{DB:f.DB})).status,400);
  assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM auth_sessions').get().n,0);
 });
+test('legacy lopcoyen.truongdx.id.vn domain redirects permanently to hofuda.truongdx.id.vn',async t=>{
+ const f=fixture();t.after(()=>f.sqlite.close());
+ const res=await f.app.fetch(new Request('https://lopcoyen.truongdx.id.vn/login?password=1'),{DB:f.DB});
+ assert.equal(res.status,301);
+ assert.equal(res.headers.get('location'),'https://hofuda.truongdx.id.vn/login?password=1');
+});

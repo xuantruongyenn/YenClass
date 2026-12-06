@@ -1,10 +1,13 @@
+import {existsSync} from 'node:fs';
 import {readFile} from 'node:fs/promises';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+const envPath=path.join(root,'.env');
+if(!process.env.CLOUDFLARE_API_TOKEN&&existsSync(envPath)&&typeof process.loadEnvFile==='function')process.loadEnvFile(envPath);
 const config=JSON.parse(await readFile(path.join(root,'cloudflare/deployment.json'),'utf8'));
-const token=process.env.CLOUDFLARE_API_TOKEN;if(!token)throw new Error('Set CLOUDFLARE_API_TOKEN in your environment or CI secrets. Do not commit it.');
+const token=process.env.CLOUDFLARE_API_TOKEN?.trim();if(!token)throw new Error('Set CLOUDFLARE_API_TOKEN in your environment, .env, or CI secrets. Do not commit it.');
 const built=spawnSync(process.execPath,['scripts/build-cloudflare.mjs'],{cwd:root,stdio:'inherit'});if(built.status)process.exit(built.status||1);
 const endpoint='https://api.cloudflare.com/client/v4/accounts/'+config.account_id+'/pages/projects/'+config.project_name;
 async function api(url,options={}){const response=await fetch(url,{...options,headers:{Authorization:'Bearer '+token,...options.headers}});const data=await response.json();if(!response.ok||!data.success)throw new Error(JSON.stringify({status:response.status,errors:data.errors}));return data.result;}

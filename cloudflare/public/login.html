@@ -18,14 +18,14 @@
 </head>
 <body>
 <main class="auth-card">
-  <div class="brand-icon" aria-hidden="true">H</div>
+  <div class="brand-icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6c-3-2-7-2-10-1v15c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1Zm0 0v15"/></svg></div>
   <p class="eyebrow">HỌC PHỤ ĐẠO · SỔ LỚP CÁ NHÂN</p>
   <h1>Hofuda</h1>
   <p id="description" class="muted">Đăng nhập để quản lý lớp học và học phí.</p>
   <p id="message" role="status" aria-live="polite"></p>
   <form id="login-form" hidden>
     <label>Tên đăng nhập hoặc email<input name="username" autocomplete="username" required maxlength="120" autofocus></label>
-    <label>Mật khẩu<input type="password" name="password" autocomplete="current-password" required maxlength="200"></label>
+    <label>Mật khẩu<span class="pw-wrap"><input type="password" name="password" autocomplete="current-password" required maxlength="200"><button type="button" class="pw-toggle" aria-label="Hiện mật khẩu">Hiện</button></span></label>
     <button type="submit">Đăng nhập</button>
     <a class="auth-switch" href="/register">Chưa có tài khoản? Tạo tài khoản giáo viên</a>
     <div class="auth-divider"><span>Khám phá trước</span></div>
@@ -35,17 +35,17 @@
   <form id="register-form" hidden>
     <p class="notice">Tạo sổ lớp riêng để quản lý lớp học, học sinh và học phí của thầy/cô.</p>
     <label>Tên thầy/cô<input name="displayName" autocomplete="name" required maxlength="80" placeholder="Ví dụ: Cô Mai"></label>
-    <label>Tên đăng nhập<input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required minlength="3" maxlength="32" pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{2,31}" placeholder="Ví dụ: co.mai"><small>3–32 ký tự, dùng chữ không dấu, số, dấu chấm, gạch dưới hoặc gạch ngang.</small></label>
-    <label>Mật khẩu<input type="password" name="password" autocomplete="new-password" required minlength="12" maxlength="200"><small>Tối thiểu 12 ký tự. Nên dùng một câu dễ nhớ.</small></label>
-    <label>Nhập lại mật khẩu<input type="password" name="confirmPassword" autocomplete="new-password" required minlength="12" maxlength="200"></label>
+    <label>Tên đăng nhập<input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required minlength="3" maxlength="32" pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{2,31}" placeholder="Ví dụ: co.mai"><small>3–32 ký tự, chữ không dấu, số, dấu chấm, gạch dưới hoặc gạch ngang.</small></label>
+    <label>Mật khẩu<span class="pw-wrap"><input type="password" name="password" autocomplete="new-password" required minlength="12" maxlength="200"><button type="button" class="pw-toggle" aria-label="Hiện mật khẩu">Hiện</button></span><small>Tối thiểu 12 ký tự. Nên dùng một câu dễ nhớ.</small></label>
+    <label>Nhập lại mật khẩu<span class="pw-wrap"><input type="password" name="confirmPassword" autocomplete="new-password" required minlength="12" maxlength="200"><button type="button" class="pw-toggle" aria-label="Hiện mật khẩu">Hiện</button></span></label>
     <button type="submit">Tạo tài khoản &amp; mở sổ lớp</button>
     <a class="auth-switch" href="/login">Đã có tài khoản? Đăng nhập</a>
   </form>
   <form id="password-form" hidden>
     <p class="notice" id="password-notice">Đổi mật khẩu để bảo vệ sổ lớp của bạn.</p>
-    <label>Mật khẩu hiện tại<input type="password" name="oldPassword" autocomplete="current-password" required maxlength="200"></label>
-    <label>Mật khẩu mới<input type="password" name="newPassword" autocomplete="new-password" required minlength="12" maxlength="200"><small>Tối thiểu 12 ký tự. Nên dùng một câu dễ nhớ.</small></label>
-    <label>Nhập lại mật khẩu mới<input type="password" name="confirmPassword" autocomplete="new-password" required minlength="12" maxlength="200"></label>
+    <label>Mật khẩu hiện tại<span class="pw-wrap"><input type="password" name="oldPassword" autocomplete="current-password" required maxlength="200"><button type="button" class="pw-toggle" aria-label="Hiện mật khẩu">Hiện</button></span></label>
+    <label>Mật khẩu mới<span class="pw-wrap"><input type="password" name="newPassword" autocomplete="new-password" required minlength="12" maxlength="200"><button type="button" class="pw-toggle" aria-label="Hiện mật khẩu">Hiện</button></span><small>Tối thiểu 12 ký tự. Nên dùng một câu dễ nhớ.</small></label>
+    <label>Nhập lại mật khẩu mới<span class="pw-wrap"><input type="password" name="confirmPassword" autocomplete="new-password" required minlength="12" maxlength="200"><button type="button" class="pw-toggle" aria-label="Hiện mật khẩu">Hiện</button></span></label>
     <button type="submit">Lưu mật khẩu mới</button>
   </form>
   <div id="account-actions" class="account-actions" hidden><a href="/">Mở sổ lớp</a><button type="button" id="logout" class="secondary">Đăng xuất</button></div>

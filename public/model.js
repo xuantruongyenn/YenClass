@@ -126,7 +126,7 @@ export function setAttendance(state, sessionId, studentId, status) {
   if (!ATTENDANCE.includes(status)) fail('Trạng thái điểm danh không hợp lệ.');
   if (session.status === 'cancelled') fail('Buổi đã hủy không thể điểm danh.');
   if (!rosterForSession(state, session).some(s => s.id === studentId)) fail('Học sinh không có trong buổi học.');
-  if (status !== 'absent' && sourceMakeups(state, sessionId, studentId).length) fail('Cháu đã có lịch học bù. Hãy xóa lịch bù trước khi đổi điểm danh buổi gốc.');
+  if (status !== 'absent' && sourceMakeups(state, sessionId, studentId).length) fail('Học sinh đã có lịch học bù. Hãy xóa lịch bù trước khi đổi điểm danh buổi gốc.');
   session.attendance ||= {};
   const attendance = session.attendance[studentId] ||= { status: 'pending', submitted: false, reviewed: false, note: '' };
   const makeup = (session.makeups || []).find(m => m.studentId === studentId);
@@ -151,10 +151,10 @@ export function addMakeup(state, sourceSessionId, studentId, targetSessionId) {
   if (sessionIsSupplementary(source) || (source.extras || []).some(extra => extra.studentId === studentId)) fail('Buổi học bổ trợ không dùng làm buổi nghỉ gốc để xếp học bù.');
   if (sessionIsSupplementary(target)) fail('Hãy chọn ca học thường để xếp học bù. Buổi bổ trợ có danh sách học sinh riêng.');
   if (source.status === 'cancelled' || target.status === 'cancelled') fail('Không thể học bù ở buổi đã hủy.');
-  if (!rosterForSession(state, source).some(s => s.id === studentId)) fail('Cháu không có trong buổi học gốc.');
+  if (!rosterForSession(state, source).some(s => s.id === studentId)) fail('Học sinh không có trong buổi học gốc.');
   if ((source.makeups || []).some(m => m.studentId === studentId)) fail('Hãy chọn buổi học gốc, không chọn một buổi học bù khác.');
   if (sourceMakeups(state, sourceSessionId, studentId).length) fail('Buổi nghỉ này đã có lịch học bù.');
-  if (rosterForSession(state, target).some(s => s.id === studentId)) fail('Cháu đã có trong danh sách của buổi học được chọn.');
+  if (rosterForSession(state, target).some(s => s.id === studentId)) fail('Học sinh đã có trong danh sách của buổi học được chọn.');
   setAttendance(state, sourceSessionId, studentId, 'absent');
   target.makeups ||= [];
   const makeup = { studentId, sourceSessionId };
@@ -177,8 +177,8 @@ export function addSupplementaryStudent(state, targetSessionId, studentId, rate,
   if (!target || !student) fail('Không tìm thấy buổi học hoặc học sinh.');
   if(student.archivedOn&&target.date>student.archivedOn)fail('Khôi phục học sinh trước khi xếp phụ đạo mới.');
   if (target.status === 'cancelled') fail('Không thể thêm học sinh vào buổi đã hủy.');
-  if (!sessionIsSupplementary(target) && student.classId === target.classId) fail('Cháu thuộc lớp này; hãy điểm danh trong danh sách học sinh của lớp.');
-  if (rosterForSession(state, target).some(entry => entry.id === studentId)) fail('Cháu đã có trong danh sách của buổi học.');
+  if (!sessionIsSupplementary(target) && student.classId === target.classId) fail('Học sinh thuộc lớp này; hãy điểm danh trong danh sách học sinh của lớp.');
+  if (rosterForSession(state, target).some(entry => entry.id === studentId)) fail('Học sinh đã có trong danh sách của buổi học.');
   const amount = rate == null ? effectiveRate(state, studentId) : rate;
   if (!isMoney(amount)) fail('Đơn giá buổi bổ trợ phải là số tiền không âm.');
   if(typeof title!=='string'||title.length>200)fail('Tên lịch phụ đạo không hợp lệ.');
@@ -193,7 +193,7 @@ export function addSupplementaryStudent(state, targetSessionId, studentId, rate,
 export function removeSupplementaryStudent(state, targetSessionId, studentId) {
   const target = getSession(state, targetSessionId);
   if (!target?.extras?.some(extra => extra.studentId === studentId)) fail('Không tìm thấy học sinh bổ trợ trong buổi học.');
-  if (target.attendance?.[studentId]?.status === 'present') fail('Cháu đã được điểm danh có mặt. Hãy sửa điểm danh trước khi bỏ khỏi buổi bổ trợ.');
+  if (target.attendance?.[studentId]?.status === 'present') fail('Học sinh đã được điểm danh có mặt. Hãy sửa điểm danh trước khi bỏ khỏi buổi bổ trợ.');
   if (sourceMakeups(state, target.id, studentId).length || (target.makeups || []).some(m => m.studentId === studentId)) fail('Học sinh đang liên kết với lịch học bù. Hãy xử lý lịch bù trước khi bỏ khỏi buổi.');
   const recurring=target.extras.find(extra=>extra.studentId===studentId)?.planId;
   if(recurring){target.skippedPlanParticipants ||= [];if(!target.skippedPlanParticipants.some(x=>x.planId===recurring&&x.studentId===studentId))target.skippedPlanParticipants.push({planId:recurring,studentId});}
@@ -229,12 +229,12 @@ function validSupplementaryPlan(state, plan) {
   if (!TIME.test(plan.start) || !TIME.test(plan.end) || plan.start >= plan.end) fail('Giờ phụ đạo không hợp lệ.');
   if (!isDate(plan.startDate) || (plan.endDate != null && (!isDate(plan.endDate) || plan.endDate < plan.startDate))) fail('Ngày bắt đầu hoặc kết thúc lịch phụ đạo không hợp lệ.');
   if (plan.active != null && typeof plan.active !== 'boolean') fail('Trạng thái lịch phụ đạo không hợp lệ.');
-  if (!Array.isArray(plan.participants) || !plan.participants.length) fail('Chọn ít nhất một cháu cho lịch phụ đạo.');
+  if (!Array.isArray(plan.participants) || !plan.participants.length) fail('Chọn ít nhất một học sinh cho lịch phụ đạo.');
   const ids = new Set();
   for (const p of plan.participants) {
     const student = getStudent(state,p?.studentId);
     if (!student || ids.has(p.studentId) || !isMoney(p.rate)) fail('Học sinh hoặc đơn giá lịch phụ đạo không hợp lệ hay bị trùng.');
-    if (plan.mode === 'join' && student.classId === plan.classId) fail('Học ghép cố định phải chọn cháu thuộc lớp khác.');
+    if (plan.mode === 'join' && student.classId === plan.classId) fail('Học ghép cố định phải chọn học sinh thuộc lớp khác.');
     ids.add(p.studentId);
   }
   return true;
@@ -250,7 +250,7 @@ export function createSupplementaryPlan(state, options) {
   if(plan.slots.length){plan.start=plan.slots[0].start;plan.end=plan.slots[0].end;}
   validSupplementaryPlan(state,plan);
   if (plan.mode==='join' && plan.days.some(d=>!cls.days.includes(d))) fail('Chọn thứ mà lớp học ghép có lịch học.');
-  if(plan.mode==='join'&&(state.supplementaryPlans || []).some(p=>p.active!==false&&p.mode==='join'&&p.classId===plan.classId&&p.days.some(d=>plan.days.includes(d))&&p.startDate<=(plan.endDate||'9999-12-31')&&plan.startDate<=(p.endDate||'9999-12-31')&&p.participants.some(x=>plan.participants.some(y=>x.studentId===y.studentId))))fail('Cháu đã có lịch học ghép cố định trùng thứ và thời gian áp dụng.');
+  if(plan.mode==='join'&&(state.supplementaryPlans || []).some(p=>p.active!==false&&p.mode==='join'&&p.classId===plan.classId&&p.days.some(d=>plan.days.includes(d))&&p.startDate<=(plan.endDate||'9999-12-31')&&plan.startDate<=(p.endDate||'9999-12-31')&&p.participants.some(x=>plan.participants.some(y=>x.studentId===y.studentId))))fail('Học sinh đã có lịch học ghép cố định trùng thứ và thời gian áp dụng.');
   if (plan.mode==='private') {
     const conflict=state.classes.find(c=>c.active!==false&&weeklyOverlap(plan,c)) || (state.supplementaryPlans || []).find(p=>p.active!==false&&p.mode==='private'&&weeklyOverlap(plan,p));
     if(conflict)fail('Trùng ca cố định với '+(conflict.name || conflict.title)+'. Chọn thứ hoặc giờ khác.');

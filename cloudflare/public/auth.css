@@ -3,7 +3,7 @@
 [hidden]{display:none!important}
 body{margin:0;min-width:320px;min-height:100dvh;display:grid;place-items:center;padding:calc(16px + env(safe-area-inset-top,0px)) 14px calc(16px + env(safe-area-inset-bottom,0px));line-height:1.5}
 .auth-card{width:100%;max-width:430px;padding:24px 26px;background:#fff;border:1px solid #dfe8e6;border-radius:16px;box-shadow:0 12px 45px #173d4610}
-.brand-icon{height:44px;width:44px;display:grid;place-items:center;background:#112f38;color:#eab56f;border-radius:12px 12px 12px 4px}
+.brand-icon{height:44px;width:44px;display:grid;place-items:center;background:#112f38;color:#eab56f;border-radius:12px 12px 12px 4px;margin-bottom:12px}
 .eyebrow{font-size:11px;letter-spacing:1px;font-weight:700;color:#5d7f89;margin:14px 0 3px}
 h1{font-size:25px;margin:0 0 6px;color:#112f38}
 .muted{font-size:14px;color:#607880;margin:0 0 14px}

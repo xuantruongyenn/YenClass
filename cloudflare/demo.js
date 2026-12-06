@@ -25,7 +25,7 @@ export function createShowcaseState(referenceDate=todayVN()) {
  const join=future.find(s=>s.classId==='demo_k1'&&!s.kind);
  if(join)addSupplementaryStudent(state,join.id,'demo_hs15',130000,'Phụ đạo lẻ · Học ghép K1');
  for(const s of state.sessions.filter(s=>s.date<referenceDate)) {
-  s.status='completed';s.topic=s.planId?'Chữa bài và luyện tập theo nhu cầu từng cháu.':s.classId==='demo_k1'?'Phân số, tỉ số và bài toán có lời văn':s.classId==='demo_k2'?'Biểu thức đại số và các bài toán hình học':'Luyện đề tổng hợp và chữa lỗi thường gặp';
+  s.status='completed';s.topic=s.planId?'Chữa bài và luyện tập theo nhu cầu từng học sinh.':s.classId==='demo_k1'?'Phân số, tỉ số và bài toán có lời văn':s.classId==='demo_k2'?'Biểu thức đại số và các bài toán hình học':'Luyện đề tổng hợp và chữa lỗi thường gặp';
   s.homeworkAssigned=true;s.homework='Hoàn thành bài 1–5 trong phiếu luyện tập; gửi trước buổi học tiếp theo.';
   for(const [i,student] of rosterForSession(state,s).entries()) {
    const status=(i+Number(s.date.slice(-2)))%17===0?'absent':'present';setAttendance(state,s.id,student.id,status);

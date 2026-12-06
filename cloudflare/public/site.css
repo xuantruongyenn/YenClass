@@ -50,19 +50,21 @@ a:hover { text-decoration: underline; }
   padding: 8px 12px; border-radius: 9px;
 }
 .site-nav a.nav-link:hover, .site-nav a.nav-link.active { background: #e3efed; text-decoration: none; color: var(--deep); }
-.mobile-bar { display: none; align-items: center; gap: 8px; }
+.mobile-bar { display: none; align-items: center; gap: 6px; }
+.mobile-bar .btn.small { padding: 7px 11px; font-size: 13px; min-height: 38px; border-radius: 9px; }
 .mobile-menu { position: relative; }
 .mobile-menu summary {
-  list-style: none; width: 42px; height: 42px; border-radius: 10px;
+  list-style: none; width: 40px; height: 40px; border-radius: 10px;
   border: 1px solid #c8dad7; background: #fff; color: var(--deep);
   display: grid; place-items: center; cursor: pointer;
 }
 .mobile-menu summary::-webkit-details-marker { display: none; }
 .mobile-menu[open] summary { background: #e3efed; border-color: #9ec5c0; }
 .mobile-menu-panel {
-  position: absolute; right: 0; top: calc(100% + 8px); width: 220px;
-  background: #fff; border: 1px solid var(--line); border-radius: 14px;
-  padding: 8px; box-shadow: 0 16px 40px rgba(17, 47, 56, .16);
+  position: absolute; right: 0; top: calc(100% + 8px); width: 230px;
+  background: rgba(255, 255, 255, .98); backdrop-filter: blur(16px);
+  border: 1px solid var(--line); border-radius: 16px;
+  padding: 8px; box-shadow: 0 18px 44px rgba(17, 47, 56, .18);
   display: grid; gap: 4px; z-index: 40;
 }
 .mobile-menu-panel a {

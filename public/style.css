@@ -336,8 +336,10 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--teal); width: 
 .drawer-backdrop, .modal-backdrop { position: fixed; inset: 0; background: #0a23384d; backdrop-filter: blur(2px); z-index: 100; display: flex; justify-content: flex-end; animation: fade-in .15s ease-out; }
 .drawer { width: 720px; max-width: 100%; height: 100%; background: #fff; display: flex; flex-direction: column; box-shadow: -8px 0 45px #10304213; animation: slide-in .2s ease-out; overflow: hidden; }
 .drawer.wide { width: 780px; }
+.mobile-back-btn { display: none; }
+.m-list { display: none; }
 .drawer-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 26px 28px 23px; border-bottom: 1px solid var(--line); }
-.drawer-head > div { min-width: 0; }
+.drawer-head > div { min-width: 0; flex: 1; }
 .drawer-head h2 { font-size: var(--font-heading); font-weight: 600; color: #2b4b58; margin: 0 0 7px; line-height: 1.5; letter-spacing: -.3px; }
 .drawer-head p { font-size: var(--font-label); color: #617d8b; margin: 0; line-height: 1.8; }
 .drawer-body { padding: 26px 28px; overflow-y: auto; overflow-x: hidden; flex: 1; min-height: 0; font-size: var(--font-body); line-height: 1.8; }
@@ -856,28 +858,146 @@ td.charge-line-controls .actions { gap: 8px; }
 .pwa-guide li+li{margin-top:4px}
 .bottom-nav { display: none; }
 @media screen and (max-width: 760px) {
-  .main { padding-bottom: calc(82px + env(safe-area-inset-bottom, 0px)); }
-  .toast { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+  /* Konsta UI / iOS Apple HIG mobile aesthetic */
+  body { background: #f2f5f7; }
+  .main { padding: 0 14px calc(86px + env(safe-area-inset-bottom, 0px)); }
+  .topbar {
+    position: sticky; top: 0; z-index: 20;
+    margin: 0 -14px; padding: env(safe-area-inset-top, 0px) 14px 0;
+    min-height: 56px;
+    background: rgba(242, 245, 247, .88); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+    border-bottom: 1px solid rgba(20, 52, 63, .08);
+  }
+  .breadcrumb > span { display: none; }
+  .breadcrumb > strong { display: block; font-size: 1rem; font-weight: 700; color: #112f38; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 44vw; }
+  .icon-btn.mobile-nav-toggle { border: 0; background: transparent; color: #112f38; width: 40px; min-width: 40px; height: 40px; }
+  .topbar .actions .btn { min-height: 36px; padding: 6px 11px; border-radius: 999px; background: #fff; border: 1px solid #dbe5e8; font-size: .8125rem; font-weight: 650; color: #173a44; }
+  .sync-status { font-size: .72rem; }
+
+  /* Inset Grouped iOS cards */
+  .card { border-radius: 16px; border: 1px solid rgba(20, 52, 63, .07); box-shadow: 0 1px 3px rgba(17, 47, 56, .04); }
+  .stat-card { border-radius: 16px; border: 1px solid rgba(20, 52, 63, .07); box-shadow: 0 1px 3px rgba(17, 47, 56, .04); }
+  .btn, .btn.small { border-radius: 11px; }
+  .tabs { border-radius: 12px; background: #e6eef1; padding: 3px; }
+  .tab { border-radius: 9px; }
+
+  /* Hide heavy HTML table on phone; show native Konsta/iOS cards */
+  .desktop-table-wrap { display: none; }
+  .m-list { display: grid; gap: 10px; padding: 12px; background: #f2f5f7; }
+  .m-grouped-host > .toolbar { background: #fff; border-bottom: 1px solid #e7eff2; }
+  .m-card {
+    background: #fff; border-radius: 16px; border: 1px solid rgba(20, 52, 63, .07);
+    box-shadow: 0 1px 3px rgba(17, 47, 56, .04); overflow: hidden;
+    transition: transform .1s ease, background .12s ease;
+  }
+  .m-card:active { transform: scale(.992); background: #fafcfc; }
+
+  /* Fintech Tuition Card */
+  .m-tuition-card.is-due { border-left: 3.5px solid #c98632; }
+  .m-tuition-card.is-paid { border-left: 3.5px solid #2d8b6f; }
+  .m-tuition-top {
+    display: flex; align-items: center; gap: 11px; padding: 13px 14px 11px; cursor: pointer;
+  }
+  .m-tuition-id { min-width: 0; flex: 1; }
+  .m-tuition-id strong { display: block; font-size: .9375rem; font-weight: 700; color: #122e37; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .m-tuition-id small { display: block; font-size: .78rem; color: #617a85; margin-top: 2px; line-height: 1.35; }
+  .m-tuition-amt { text-align: right; flex-shrink: 0; }
+  .m-tuition-amt strong { display: block; font-size: .98rem; font-weight: 750; color: #122e37; line-height: 1.25; }
+  .m-tuition-amt small { display: block; font-size: .74rem; font-weight: 650; margin-top: 2px; line-height: 1.25; }
+  .m-paid-txt { color: #26785d; }
+  .m-due-txt { color: #b66c19; }
+  .m-draft-txt { color: #6c828d; }
+  .m-tuition-foot {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 8px 12px 10px 14px; border-top: 1px solid #eef3f5; background: #fbfdfd;
+  }
+  .m-chips { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; min-width: 0; }
+  .m-sub-pill { font-size: .7rem; font-weight: 650; color: #4b6874; background: #ebf2f4; padding: 2px 7px; border-radius: 6px; white-space: nowrap; }
+  .m-foot-actions { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+  .m-ghost-link {
+    border: 0; background: transparent; color: #54727e; font-size: .78rem; font-weight: 600;
+    padding: 6px 8px; min-height: 36px; border-radius: 8px;
+  }
+  .m-ghost-link:hover { background: #eaf2f4; color: #122e37; }
+  .m-pill-cta {
+    display: inline-flex; align-items: center; gap: 3px; border: 0;
+    background: #e5f3f2; color: #066875; font-size: .8rem; font-weight: 700;
+    padding: 6px 11px; min-height: 36px; border-radius: 999px; white-space: nowrap;
+  }
+  .m-pill-cta.is-new { background: var(--teal); color: #fff; }
+  .m-pill-cta svg { width: 14px; height: 14px; }
+
+  /* iOS Contacts Student Card */
+  .m-student-card {
+    display: flex; align-items: center; gap: 11px; padding: 12px 12px 12px 14px; cursor: pointer;
+  }
+  .m-student-body { min-width: 0; flex: 1; }
+  .m-student-row1 { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .m-student-row1 strong { font-size: .9375rem; font-weight: 700; color: #122e37; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .m-rate { font-size: .84rem; font-weight: 700; color: #087e8b; flex-shrink: 0; }
+  .m-rate small { font-size: .7rem; font-weight: 500; color: #68808b; }
+  .m-student-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+  .m-meta-txt { font-size: .76rem; color: #617a85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .m-chevron { color: #9db0b8; display: inline-flex; flex-shrink: 0; }
+  .m-chevron svg { width: 18px; height: 18px; }
+
+  /* Native iOS Detail View with Back Nav Bar & persistent Bottom Tab Bar */
+  .drawer-backdrop {
+    inset: 0 0 calc(60px + env(safe-area-inset-bottom, 0px)) 0;
+    z-index: 24; background: #f2f5f7; backdrop-filter: none;
+  }
+  .drawer, .drawer.wide {
+    width: 100%; height: 100%; background: #f2f5f7; box-shadow: none;
+  }
+  .drawer-head {
+    position: sticky; top: 0; z-index: 5;
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px;
+    padding: calc(10px + env(safe-area-inset-top, 0px)) 12px 10px;
+    background: rgba(255, 255, 255, .94); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+    border-bottom: 1px solid rgba(20, 52, 63, .08);
+  }
+  .mobile-back-btn {
+    display: inline-flex; align-items: center; gap: 2px; border: 0; background: transparent;
+    color: var(--teal); font-size: .9375rem; font-weight: 650;
+    min-height: 44px; padding: 6px 8px 6px 2px; border-radius: 10px; white-space: nowrap;
+  }
+  .mobile-back-btn:active { background: #e8f5f4; }
+  .mobile-back-btn svg { width: 22px; height: 22px; }
+  .drawer-title-wrap { text-align: center; min-width: 0; }
+  .drawer-title-wrap h2 { font-size: .98rem; font-weight: 750; margin: 0; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .drawer-title-wrap p { font-size: .74rem; margin: 1px 0 0; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .drawer-close-btn { width: 38px; min-width: 38px; height: 38px; border: 0; background: #eef3f5; border-radius: 50%; }
+  .drawer-body { padding: 14px 14px 24px; background: #f2f5f7; }
+  .drawer-body .payment-summary, .drawer-body .notes-form, .drawer-body .detail-grid, .drawer-body .student-session-card, .drawer-body .weekly-plan-card {
+    background: #fff; border-radius: 16px; border: 1px solid rgba(20, 52, 63, .07);
+  }
+  .drawer-body .payment-summary { background: linear-gradient(155deg, #e8f6f3, #f4fbf9); }
+
+  /* Keep Sidebar & Backdrop above Bottom Nav */
+  .sidebar-backdrop { z-index: 44; }
+  .sidebar { z-index: 45; }
+
+  .toast { bottom: calc(74px + env(safe-area-inset-bottom, 0px)); z-index: 200; }
   .bottom-nav {
     display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 25;
-    background: rgba(255, 255, 255, .96); backdrop-filter: blur(12px);
-    border-top: 1px solid var(--line);
-    padding: 4px 4px calc(4px + env(safe-area-inset-bottom, 0px));
-    box-shadow: 0 -4px 20px rgba(17, 47, 56, .06);
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 35;
+    background: rgba(255, 255, 255, .92); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+    border-top: 1px solid rgba(20, 52, 63, .09);
+    padding: 4px 6px calc(4px + env(safe-area-inset-bottom, 0px));
+    box-shadow: 0 -2px 16px rgba(17, 47, 56, .06);
   }
   .bottom-nav-item {
     position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
-    gap: 2px; border: 0; background: transparent; color: #5b7582;
-    min-height: 52px; padding: 4px 2px; border-radius: 10px;
-    font-size: .68rem; font-weight: 600; line-height: 1.2;
+    gap: 2px; border: 0; background: transparent; color: #647c87;
+    min-height: 52px; padding: 4px 2px; border-radius: 12px;
+    font-size: .68rem; font-weight: 600; line-height: 1.2; transition: background .12s, color .12s;
   }
-  .bottom-nav-item .nav-icon { width: 20px; height: 20px; color: inherit; }
-  .bottom-nav-item.active { color: var(--teal); background: #eaf5f4; font-weight: 700; }
+  .bottom-nav-item .nav-icon { width: 21px; height: 21px; color: inherit; }
+  .bottom-nav-item.active { color: var(--teal); background: #e6f4f3; font-weight: 750; }
   .bottom-badge {
-    position: absolute; top: 3px; right: calc(50% - 20px);
+    position: absolute; top: 3px; right: calc(50% - 21px);
     min-width: 17px; height: 17px; padding: 0 4px; border-radius: 999px;
-    background: #c47a2c; color: #fff; font-style: normal;
+    background: #c97b28; color: #fff; font-style: normal;
     font-size: .62rem; font-weight: 750; display: grid; place-items: center;
   }
 }

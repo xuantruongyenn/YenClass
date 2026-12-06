@@ -323,12 +323,14 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--teal); width: 
 .quick-actions > button, .quick-actions > a { display: flex; align-items: center; gap: 12px; border-radius: 8px; text-align: left; min-height: 46px; font-size: var(--font-label); }
 .quick-actions small { display: block; color: #627e8c; font-size: var(--font-meta); margin-top: 5px; }
 .quick-actions svg { width: 20px; height: 20px; }
-.quick-actions > button > svg:last-child { margin-left: auto; }
+.quick-actions > button > svg:last-child:not(:first-child) { margin-left: auto; }
 .footnote { color: #627e8d; font-size: var(--font-meta); line-height: 1.85; margin: 20px 0 0; display: flex; gap: 8px; align-items: flex-start; }
 .footnote svg { width: 17px; height: 17px; margin-top: 4px; }
 .padded { padding: 24px; font-size: var(--font-body); line-height: 1.85; }
-.padded h3 { font-size: var(--font-section); font-weight: 600; margin-bottom: 12px; }
+.padded h3 { font-size: var(--font-section); font-weight: 600; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+.padded h3 svg { width: 19px; height: 19px; color: var(--teal); flex-shrink: 0; }
 .padded .quick-actions { padding: 0; }
+.padded .quick-actions + .quick-actions { margin-top: 12px; }
 .guide-list { padding: 4px 24px; }
 .guide-list > div { display: flex; align-items: flex-start; gap: 19px; padding: 25px 0; border-bottom: 1px solid #e7eef1; }
 .guide-list > div:last-child { border-bottom: 0; }

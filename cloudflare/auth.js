@@ -1,5 +1,6 @@
 import {configuredQuota,databaseQuota} from '../worker/quota.js';
 import {emptyState} from '../public/model.js';
+import {sendWebPush} from './webpush.js';
 /** Password stretching runs in the browser; the server stores only a salted proof verifier.
  * PBKDF2-SHA256 (600,000 rounds) protects against offline password guessing. A stolen
  * verifier is not accepted as a login proof. Passwords/proofs never enter logs or storage.
@@ -206,6 +207,67 @@ export function createPasswordApp(core,authAssets,{now=()=>Date.now(),makeDemoSt
         if(!previous.state)return json({error:'Phiên demo đã kết thúc. Vui lòng đăng nhập lại.'},401);
         const result=await store.replace(bookId,state,previous.revision);
         return json({...result,state,demoAccount:true,workspaceKey,expiresAt:user.expires_at});
+      }
+      if(path.startsWith('/api/push/')) {
+        const validTime=v=>typeof v==='string'&&/^(?:[01]\d|2[0-3]):(?:00|30)$/.test(v);
+        const src=user.auth_source==='teacher'?'teacher':'legacy';
+        if(path==='/api/push/status'&&request.method==='GET') {
+          const supported=Boolean(env?.VAPID_PUBLIC_KEY);
+          if(user.role==='demo')return json({supported,publicKey:env?.VAPID_PUBLIC_KEY||'',demoAccount:true,enabled:false,remindTime:'21:30',onlyWhenPending:true,deviceCount:0,deviceSubscribed:false});
+          const rows=(await DB.prepare('SELECT id,endpoint,enabled,remind_time,only_when_pending FROM push_subscriptions WHERE user_id=? AND auth_source=?').bind(user.id,src).all())?.results||[];
+          const ep=url.searchParams.get('endpoint')||'';
+          const match=ep?rows.find(r=>r.endpoint===ep):null;
+          const first=match||rows[0]||null;
+          return json({supported,publicKey:env?.VAPID_PUBLIC_KEY||'',demoAccount:false,enabled:Boolean(first?.enabled),remindTime:first?.remind_time||'21:30',onlyWhenPending:first?Boolean(first.only_when_pending):true,deviceCount:rows.filter(r=>r.enabled).length,deviceSubscribed:Boolean(match?.enabled)});
+        }
+        if(request.method!=='POST')return json({error:'Phương thức không hợp lệ.'},405);
+        if(request.headers.get('origin')!==url.origin)return json({error:'Yêu cầu không hợp lệ.'},403);
+        if(user.role==='demo')return json({error:'Hãy tạo tài khoản giáo viên miễn phí để bật thông báo nhắc hằng ngày.'},403);
+        if(quota)return json(quota,503,{'retry-after':String(quota.writeBlockedUntil-time)});
+        const data=await bodyJSON(request);
+        const nowIso=new Date(now()).toISOString();
+        if(path==='/api/push/subscribe') {
+          const ep=typeof data?.endpoint==='string'?data.endpoint.trim():'';
+          const p256dh=typeof data?.keys?.p256dh==='string'?data.keys.p256dh.trim():'';
+          const authKey=typeof data?.keys?.auth==='string'?data.keys.auth.trim():'';
+          const remindTime=validTime(data?.remindTime)?data.remindTime:'21:30';
+          const onlyWhenPending=data?.onlyWhenPending===false?0:1;
+          if(!ep||ep.length>1000||!ep.startsWith('https://'))return json({error:'Địa chỉ nhận thông báo không hợp lệ.'},400);
+          if(!/^[A-Za-z0-9_-]{80,120}$/.test(p256dh)||!/^[A-Za-z0-9_-]{20,32}$/.test(authKey))return json({error:'Khóa mã hóa thông báo không hợp lệ.'},400);
+          const existing=(await DB.prepare('SELECT id,endpoint FROM push_subscriptions WHERE user_id=? AND auth_source=?').bind(user.id,src).all())?.results||[];
+          if(!existing.some(r=>r.endpoint===ep)&&existing.length>=5)return json({error:'Mỗi tài khoản hỗ trợ tối đa 5 thiết bị nhận thông báo.'},400);
+          const ua=String(request.headers.get('user-agent')||'').slice(0,180);
+          await DB.prepare('INSERT INTO push_subscriptions (id,user_id,auth_source,book_id,endpoint,p256dh,auth,enabled,remind_time,only_when_pending,user_agent,created_at,updated_at) VALUES (?,?,?,?,?,?,?,1,?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET user_id=excluded.user_id,auth_source=excluded.auth_source,book_id=excluded.book_id,p256dh=excluded.p256dh,auth=excluded.auth,enabled=1,remind_time=excluded.remind_time,only_when_pending=excluded.only_when_pending,user_agent=excluded.user_agent,updated_at=excluded.updated_at')
+            .bind(crypto.randomUUID(),user.id,src,bookId,ep,p256dh,authKey,remindTime,onlyWhenPending,ua,nowIso,nowIso).run();
+          return json({ok:true,enabled:true,remindTime,onlyWhenPending:Boolean(onlyWhenPending)});
+        }
+        if(path==='/api/push/settings') {
+          const remindTime=validTime(data?.remindTime)?data.remindTime:'21:30';
+          const onlyWhenPending=data?.onlyWhenPending===false?0:1;
+          await DB.prepare('UPDATE push_subscriptions SET remind_time=?,only_when_pending=?,updated_at=? WHERE user_id=? AND auth_source=?').bind(remindTime,onlyWhenPending,nowIso,user.id,src).run();
+          return json({ok:true,remindTime,onlyWhenPending:Boolean(onlyWhenPending)});
+        }
+        if(path==='/api/push/unsubscribe') {
+          const ep=typeof data?.endpoint==='string'?data.endpoint.trim():'';
+          if(ep)await DB.prepare('DELETE FROM push_subscriptions WHERE user_id=? AND auth_source=? AND endpoint=?').bind(user.id,src,ep).run();
+          else await DB.prepare('DELETE FROM push_subscriptions WHERE user_id=? AND auth_source=?').bind(user.id,src).run();
+          return json({ok:true,enabled:false});
+        }
+        if(path==='/api/push/test') {
+          if(!env?.VAPID_PUBLIC_KEY||!env?.VAPID_PRIVATE_JWK||!env?.VAPID_SUBJECT)return json({error:'Máy chủ chưa cấu hình khóa thông báo.'},503);
+          const retry=await reserveAttempt(DB,'pushtest:'+user.id,time,5,900,auth);
+          if(retry>0)return json({error:'Bạn vừa gửi thử nhiều lần. Vui lòng thử lại sau ít phút.'},429,{'retry-after':String(retry)});
+          const ep=typeof data?.endpoint==='string'?data.endpoint.trim():'';
+          const sub=ep
+            ? await DB.prepare('SELECT * FROM push_subscriptions WHERE user_id=? AND auth_source=? AND endpoint=?').bind(user.id,src,ep).first()
+            : await DB.prepare('SELECT * FROM push_subscriptions WHERE user_id=? AND auth_source=? AND enabled=1 ORDER BY updated_at DESC LIMIT 1').bind(user.id,src).first();
+          if(!sub)return json({error:'Thiết bị này chưa bật thông báo nhắc.'},404);
+          const result=await sendWebPush(sub,{title:'Hofuda · Kiểm tra thông báo',body:`Thông báo đang hoạt động tốt! Hofuda sẽ nhắc bạn lúc ${sub.remind_time} mỗi ngày.`,url:'/#overview',tag:'hofuda-test'},{publicKey:env.VAPID_PUBLIC_KEY,privateJwk:env.VAPID_PRIVATE_JWK,subject:env.VAPID_SUBJECT},{now});
+          if(result.gone){await DB.prepare('DELETE FROM push_subscriptions WHERE id=?').bind(sub.id).run();return json({error:'Đăng ký thông báo trên thiết bị đã hết hạn. Hãy bật lại.'},410);}
+          if(!result.ok)return json({error:'Trình duyệt hoặc máy chủ thông báo chưa nhận được (mã '+result.status+').'},502);
+          return json({ok:true});
+        }
+        return json({error:'Không tìm thấy chức năng.'},404);
       }
       const forwarded=new Headers(request.headers);
       forwarded.delete('oai-authenticated-user-id');forwarded.set('oai-authenticated-user-id',user.id);

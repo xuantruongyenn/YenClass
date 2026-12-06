@@ -82,3 +82,45 @@ self.addEventListener('fetch', event => {
     );
   }
 });
+
+self.addEventListener('push', event => {
+  let data = {
+    title: 'Hofuda · Nhắc ghi chép cuối ngày',
+    body: 'Mở Hofuda để cập nhật điểm danh và sổ lớp hôm nay nhé.',
+    url: '/#overview',
+    tag: 'hofuda-daily-reminder',
+  };
+  try {
+    if (event.data) data = { ...data, ...event.data.json() };
+  } catch {
+    try {
+      const txt = event.data?.text();
+      if (txt) data.body = txt;
+    } catch {}
+  }
+  event.waitUntil(
+    self.registration.showNotification(data.title, {
+      body: data.body,
+      icon: '/icon-192.png',
+      badge: '/icon-192.png',
+      tag: data.tag || 'hofuda-daily-reminder',
+      renotify: true,
+      data: { url: data.url || '/#overview' },
+    })
+  );
+});
+
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  const targetUrl = new URL(event.notification.data?.url || '/#overview', self.location.origin).href;
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+      for (const client of list) {
+        if (client.url.startsWith(self.location.origin)) {
+          return client.focus().then(() => client.navigate?.(targetUrl)).catch(() => client.focus());
+        }
+      }
+      return self.clients.openWindow(targetUrl);
+    })
+  );
+});

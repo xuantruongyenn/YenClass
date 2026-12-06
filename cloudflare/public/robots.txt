@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Allow: /gioi-thieu
+Allow: /huong-dan
+Allow: /bao-mat
+Disallow: /api/
+
+Sitemap: https://hofuda.truongdx.id.vn/sitemap.xml

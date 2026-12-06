@@ -42,6 +42,14 @@ async function bodyJSON(request) {
   let raw='',size=0;const decoder=new TextDecoder();
   try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>4096){await reader.cancel();throw Object.assign(new Error('Dữ liệu đăng nhập quá lớn.'),{status:413});}raw+=decoder.decode(value,{stream:true});}raw+=decoder.decode();return JSON.parse(raw);}catch(e){if(e.status)throw e;throw Object.assign(new Error('Dữ liệu không hợp lệ.'),{status:400});}finally{reader.releaseLock();}
 }
+const PUBLIC_PAGES={'/gioi-thieu':'/landing.html','/huong-dan':'/guide.html','/bao-mat':'/privacy.html'};
+const TEMPLATE_ASSETS=new Set(['/landing.html','/guide.html','/privacy.html','/404.html']);
+const PRIVATE_APP_PATHS=new Set(['/index.html','/app.js','/model.js','/style.css','/persistence.js']);
+const publicCsp="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+const assetResponse=(asset,request,path,{status=200,cache='no-store',extra={}}={})=>{
+  const body=request.method==='HEAD'?null:asset.encoding==='base64'?Uint8Array.from(atob(asset.body),c=>c.charCodeAt(0)):asset.body;
+  return new Response(body,{status,headers:{...headers,'cache-control':cache,'content-type':asset.type,'content-security-policy':publicCsp,...extra}});
+};
 export function createPasswordApp(core,authAssets,{now=()=>Date.now(),makeDemoState}={}) {
   async function currentUser(request,DB,time,auth) {
     const token=cookieValue(request);if(!token)return null;
@@ -87,12 +95,15 @@ export function createPasswordApp(core,authAssets,{now=()=>Date.now(),makeDemoSt
     }
     if(url.protocol!=='https:')return json({error:'Vui lòng sử dụng HTTPS.'},400);
     if(path==='/api/health')return core.fetch(request,env,ctx);
-    if(authAssets[path]&&['GET','HEAD'].includes(request.method)){
-      const asset=authAssets[path];
-      const body=request.method==='HEAD'?null:asset.encoding==='base64'?Uint8Array.from(atob(asset.body),c=>c.charCodeAt(0)):asset.body;
-      const cache=path==='/sw.js'?'no-cache':/\.(png|svg|webmanifest)$/.test(path)?'public, max-age=86400':'no-store';
-      const extra=path==='/sw.js'?{'service-worker-allowed':'/'}:{};
-      return new Response(body,{headers:{...headers,'cache-control':cache,'content-type':asset.type,'content-security-policy':"default-src 'self'; script-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",...extra}});
+    if(['GET','HEAD'].includes(request.method)) {
+      const pageKey=PUBLIC_PAGES[path];
+      if(pageKey&&authAssets[pageKey])return assetResponse(authAssets[pageKey],request,path,{cache:'public, max-age=300'});
+      if(authAssets[path]&&!TEMPLATE_ASSETS.has(path)){
+        const cache=path==='/sw.js'?'no-cache':/\.(png|svg|webmanifest)$/.test(path)?'public, max-age=86400':/\.(css|txt|xml)$/.test(path)&&path!=='/auth.css'?'public, max-age=3600':'no-store';
+        const extra=path==='/sw.js'?{'service-worker-allowed':'/'}:{};
+        return assetResponse(authAssets[path],request,path,{cache,extra});
+      }
+      if(path==='/'&&!cookieValue(request)&&authAssets['/landing.html'])return assetResponse(authAssets['/landing.html'],request,path,{cache:'no-store',extra:{vary:'Cookie'}});
     }
     if(!DB)return json({error:'Chưa kết nối database.'},503);
     try {
@@ -174,6 +185,8 @@ export function createPasswordApp(core,authAssets,{now=()=>Date.now(),makeDemoSt
       }
       if(!user||user.must_change_password) {
         if(path.startsWith('/api/'))return json({error:!user?'Vui lòng đăng nhập.':'Vui lòng đổi mật khẩu lần đầu.',code:!user?'login_required':'password_change_required'},!user?401:403);
+        if(!user&&path==='/'&&['GET','HEAD'].includes(request.method)&&authAssets['/landing.html'])return assetResponse(authAssets['/landing.html'],request,path,{cache:'no-store',extra:{vary:'Cookie'}});
+        if(!user&&!PRIVATE_APP_PATHS.has(path)&&path!=='/'&&['GET','HEAD'].includes(request.method)&&authAssets['/404.html'])return assetResponse(authAssets['/404.html'],request,path,{status:404,cache:'no-store'});
         return Response.redirect(url.origin+'/login',302);
       }
       const bookId=user.role==='demo'?demoStateId(user):realStateId(user),workspaceKey=await sha256(bookId);
@@ -198,6 +211,7 @@ export function createPasswordApp(core,authAssets,{now=()=>Date.now(),makeDemoSt
       forwarded.delete('oai-authenticated-user-id');forwarded.set('oai-authenticated-user-id',user.id);
       const target=core.forState(bookId);
       const response=await target.fetch(new Request(request,{headers:forwarded}),env,ctx);
+      if(response.status===404&&!path.startsWith('/api/')&&['GET','HEAD'].includes(request.method)&&authAssets['/404.html'])return assetResponse(authAssets['/404.html'],request,path,{status:404,cache:'no-store'});
       if(path.startsWith('/api/state')&&response.ok) return json({...await response.json(),demoAccount:user.role==='demo',workspaceKey,account:{username:user.username},...(quota?{...quota,error:undefined}:{}),...(user.role==='demo'?{expiresAt:user.expires_at}:{})});
       const safeHeaders=new Headers(response.headers);safeHeaders.set('x-frame-options','DENY');
       return new Response(response.body,{status:response.status,statusText:response.statusText,headers:safeHeaders});

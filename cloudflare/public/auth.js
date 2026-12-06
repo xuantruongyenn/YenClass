@@ -17,6 +17,7 @@ async function init(){
  if(!status.authenticated){
   $('#login-form').hidden=registering;$('#register-form').hidden=!registering;
   if(registering){document.title='Tạo tài khoản · Hofuda';$('#description').textContent='Một tài khoản cho việc dạy thêm của riêng thầy/cô.';}
+  else if(new URL(location.href).searchParams.get('demo')==='1'){$('#try-demo')?.click();}
   return;
  }
  currentUsername=status.username;

@@ -50,4 +50,14 @@ test('the deployed bundle serves valid standalone JavaScript and an empty new bo
  const swCode=await swRes.text();writeFileSync(file,swCode);assert.equal(spawnSync(process.execPath,['--check',file],{encoding:'utf8'}).status,0,'service worker parses');assert.match(swCode,/\/api\//);
  for(const iconPath of ['/icon-192.png','/icon-512.png','/icon-maskable-512.png','/apple-touch-icon.png']){const iconRes=await request(iconPath);assert.equal(iconRes.status,200,iconPath+' loads publicly');assert.equal(iconRes.headers.get('content-type'),'image/png');const bytes=new Uint8Array(await iconRes.arrayBuffer());assert.deepEqual([...bytes.slice(0,4)],[0x89,0x50,0x4e,0x47],iconPath+' has PNG signature');}
  assert.equal((await request('/app.js')).status,302,'private app bundle remains auth-gated');
+ // Public pages serve with zero DB access when unauthenticated.
+ const noDb=path=>app.fetch(new Request('https://standalone.test'+path),{});
+ const landingRes=await noDb('/');assert.equal(landingRes.status,200);assert.equal(landingRes.headers.get('vary'),'Cookie');const landingHtml=await landingRes.text();assert.match(landingHtml,/og-image\.png/);assert.match(landingHtml,/Tạo sổ lớp miễn phí/);
+ for(const pub of ['/gioi-thieu','/huong-dan','/bao-mat']){const r=await noDb(pub);assert.equal(r.status,200,pub+' loads without DB');assert.match(r.headers.get('content-type'),/text\/html/);assert.match(r.headers.get('cache-control'),/public/);}
+ assert.equal((await noDb('/robots.txt')).status,200);assert.equal((await noDb('/sitemap.xml')).status,200);assert.equal((await noDb('/site.css')).status,200);
+ const ogRes=await noDb('/og-image.png');assert.equal(ogRes.status,200);assert.equal(ogRes.headers.get('content-type'),'image/png');assert.deepEqual([...new Uint8Array(await ogRes.arrayBuffer()).slice(0,4)],[0x89,0x50,0x4e,0x47]);
+ // Authenticated root still loads the private classroom app; unknown routes show friendly 404.
+ const authedHome=await request('/',{headers:{cookie}});assert.equal(authedHome.status,200);assert.match(await authedHome.text(),/id="app"/);
+ const anon404=await request('/duong-dan-khong-ton-tai');assert.equal(anon404.status,404);assert.match(await anon404.text(),/Không tìm thấy trang/);
+ const authed404=await request('/duong-dan-khong-ton-tai',{headers:{cookie}});assert.equal(authed404.status,404);assert.match(await authed404.text(),/Không tìm thấy trang/);
 });

@@ -44,4 +44,5 @@ $('#password-form').addEventListener('submit',async event=>{event.preventDefault
  try{const options=await api('options?username='+encodeURIComponent(currentUsername)),salt=hex(crypto.getRandomValues(new Uint8Array(16)));const [oldProof,newProof]=await Promise.all([proof(oldPassword,options.salt,options.iterations),proof(next,salt,options.iterations)]);await api('password',{oldProof,newProof,newSalt:salt});form.reset();location.replace('/');}catch(error){message(error.message);busy(false);}
 });
 $('#logout').addEventListener('click',async()=>{busy(true);try{await api('logout',{});location.replace('/login');}catch(error){message(error.message);busy(false);}});
+if(typeof navigator!=='undefined'&&'serviceWorker'in navigator&&(location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1')){navigator.serviceWorker.register('/sw.js').catch(()=>{});}
 init();

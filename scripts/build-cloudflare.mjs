@@ -3,9 +3,11 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),out=path.join(root,'dist-cloudflare');
-const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.svg':'image/svg+xml'};
-async function assets(directory){const result={};for(const file of await readdir(directory))if(types[path.extname(file)])result['/'+file]={type:types[path.extname(file)],body:await readFile(path.join(directory,file),'utf8')};return result;}
+const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.svg':'image/svg+xml','.webmanifest':'application/manifest+json; charset=utf-8','.png':'image/png'};
+const binaryExt=new Set(['.png']);
+async function assets(directory){const result={};for(const file of await readdir(directory)){const ext=path.extname(file);if(!types[ext])continue;if(binaryExt.has(ext))result['/'+file]={type:types[ext],encoding:'base64',body:(await readFile(path.join(directory,file))).toString('base64')};else result['/'+file]={type:types[ext],body:await readFile(path.join(directory,file),'utf8')};}return result;}
 const publicAssets=await assets(path.join(root,'public')),authAssets=await assets(path.join(root,'cloudflare/public'));
+for(const pwaFile of ['/manifest.webmanifest','/sw.js','/favicon.svg','/apple-touch-icon.png','/icon-192.png','/icon-512.png','/icon-maskable-512.png'])if(publicAssets[pwaFile]){authAssets[pwaFile]=publicAssets[pwaFile];delete publicAssets[pwaFile];}
 for(const name of ['/index.html','/app.js','/model.js','/style.css'])if(!publicAssets[name])throw new Error('Missing asset: '+name);
 publicAssets['/app.js'].body=publicAssets['/app.js'].body.replaceAll('/signin-with-chatgpt?return_to=%2F','/login').replace('<span class="user-avatar small">HF</span>','<a class="btn ghost small" href="/login?password=1">Tài khoản</a>');
 publicAssets['/app.js'].body=publicAssets['/app.js'].body.replace('else{state=demoState();demo=true;}','else{state=emptyState();demo=false;}');

@@ -87,7 +87,13 @@ export function createPasswordApp(core,authAssets,{now=()=>Date.now(),makeDemoSt
     }
     if(url.protocol!=='https:')return json({error:'Vui lòng sử dụng HTTPS.'},400);
     if(path==='/api/health')return core.fetch(request,env,ctx);
-    if(authAssets[path]&&['GET','HEAD'].includes(request.method)){const asset=authAssets[path];return new Response(request.method==='HEAD'?null:asset.body,{headers:{...headers,'content-type':asset.type,'content-security-policy':"default-src 'self'; script-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}});}
+    if(authAssets[path]&&['GET','HEAD'].includes(request.method)){
+      const asset=authAssets[path];
+      const body=request.method==='HEAD'?null:asset.encoding==='base64'?Uint8Array.from(atob(asset.body),c=>c.charCodeAt(0)):asset.body;
+      const cache=path==='/sw.js'?'no-cache':/\.(png|svg|webmanifest)$/.test(path)?'public, max-age=86400':'no-store';
+      const extra=path==='/sw.js'?{'service-worker-allowed':'/'}:{};
+      return new Response(body,{headers:{...headers,'cache-control':cache,'content-type':asset.type,'content-security-policy':"default-src 'self'; script-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",...extra}});
+    }
     if(!DB)return json({error:'Chưa kết nối database.'},503);
     try {
       if(path.startsWith('/api/auth/')) {

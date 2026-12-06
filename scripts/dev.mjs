@@ -26,13 +26,16 @@ const DB = { prepare(sql) { return { bind(...params) { return {
   async first() { return sqlite.prepare(sql).get(...params) || null; },
   async run() { const result = sqlite.prepare(sql).run(...params); return { success: true, meta: { changes: result.changes } }; },
 }; } }; } };
-const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json; charset=utf-8', '.png': 'image/png' };
 const server = http.createServer(async (req, res) => {
   try {
     const assets = {};
     for (const name of await readdir(path.join(root, 'public'))) {
-      if (!types[path.extname(name)]) continue;
-      assets['/' + name] = { type: types[path.extname(name)], body: await readFile(path.join(root, 'public', name), 'utf8') };
+      const ext = path.extname(name);
+      if (!types[ext]) continue;
+      assets['/' + name] = ext === '.png'
+        ? { type: types[ext], encoding: 'base64', body: (await readFile(path.join(root, 'public', name))).toString('base64') }
+        : { type: types[ext], body: await readFile(path.join(root, 'public', name), 'utf8') };
     }
     const headers = new Headers();
     for (const [name, value] of Object.entries(req.headers)) if (value) headers.set(name, Array.isArray(value) ? value.join(', ') : value);

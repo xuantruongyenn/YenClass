@@ -8,12 +8,14 @@ const dist = path.join(root, 'dist');
 const manifest = JSON.parse(await readFile(path.join(root, '.openai/hosting.json'), 'utf8'));
 if (!manifest.project_id) throw new Error('Missing Site project_id.');
 const publicDir = path.join(root, 'public');
-const mimeTypes = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml' };
+const mimeTypes = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json; charset=utf-8', '.png': 'image/png' };
 const assets = {};
 for (const name of await readdir(publicDir)) {
   const ext = path.extname(name);
   if (!mimeTypes[ext]) continue;
-  assets['/' + name] = { type: mimeTypes[ext], body: await readFile(path.join(publicDir, name), 'utf8') };
+  assets['/' + name] = ext === '.png'
+    ? { type: mimeTypes[ext], encoding: 'base64', body: (await readFile(path.join(publicDir, name))).toString('base64') }
+    : { type: mimeTypes[ext], body: await readFile(path.join(publicDir, name), 'utf8') };
 }
 for (const name of ['/index.html', '/app.js', '/model.js', '/style.css']) {
   if (!assets[name]) throw new Error('Missing application asset: ' + name);

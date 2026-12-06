@@ -800,3 +800,13 @@ td.charge-line-controls .actions { gap: 8px; }
 }
 
 .workspace-user>div{min-width:0}.workspace-user strong{overflow-wrap:anywhere}
+.sidebar-install{width:100%;margin-bottom:10px;background:#eab56f;color:#112f38;border-color:#eab56f;font-weight:700}
+.sidebar-install:hover{background:#f2c484;border-color:#f2c484}
+.pwa-guide{margin:8px 0 0;padding-left:18px;color:var(--muted);font-size:var(--font-small);line-height:1.65}
+.pwa-guide li+li{margin-top:4px}
+@supports (padding: env(safe-area-inset-top)) {
+  .topbar { padding-top: env(safe-area-inset-top); }
+  .page-content { padding-bottom: calc(36px + env(safe-area-inset-bottom)); }
+  .drawer-body, .drawer-footer { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+  .sidebar { padding-top: calc(20px + env(safe-area-inset-top)); padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+}

@@ -44,5 +44,10 @@ test('the deployed bundle serves valid standalone JavaScript and an empty new bo
  context.fetch=(path,options={})=>request(path,{...options,headers:{origin:'https://standalone.test',cookie:teacherCookie,...options.headers}});
  await context.harness.init();assert.equal(context.harness.isDemo(),false);assert.equal(context.harness.getState().classes.length,0);assert.equal(context.harness.getState().settings.teacherName,'Cô giáo mới');assert.match(nodes.get('#app').innerHTML,/bundle.teacher/);
  assert.equal(await context.harness.commit(s=>s.classes.push({id:'own-class',name:'Teacher class',days:[2],start:'17:00',end:'18:00',rate:100000})),true);assert.equal((await(await context.fetch('/api/state')).json()).state.classes[0].name,'Teacher class');assert.equal(JSON.parse(db.prepare('SELECT data FROM app_state WHERE id=?').get('classroom').data).classes[0].name,'Lớp mới');
-
+ const manifestRes=await request('/manifest.webmanifest');assert.equal(manifestRes.status,200);assert.match(manifestRes.headers.get('content-type'),/application\/manifest\+json/);
+ const manifest=await manifestRes.json();assert.equal(manifest.short_name,'Hofuda');assert.equal(manifest.display,'standalone');assert.ok(manifest.icons.some(i=>i.sizes==='192x192')&&manifest.icons.some(i=>i.sizes==='512x512'));
+ const swRes=await request('/sw.js');assert.equal(swRes.status,200);assert.equal(swRes.headers.get('service-worker-allowed'),'/');assert.equal(swRes.headers.get('cache-control'),'no-cache');
+ const swCode=await swRes.text();writeFileSync(file,swCode);assert.equal(spawnSync(process.execPath,['--check',file],{encoding:'utf8'}).status,0,'service worker parses');assert.match(swCode,/\/api\//);
+ for(const iconPath of ['/icon-192.png','/icon-512.png','/icon-maskable-512.png','/apple-touch-icon.png']){const iconRes=await request(iconPath);assert.equal(iconRes.status,200,iconPath+' loads publicly');assert.equal(iconRes.headers.get('content-type'),'image/png');const bytes=new Uint8Array(await iconRes.arrayBuffer());assert.deepEqual([...bytes.slice(0,4)],[0x89,0x50,0x4e,0x47],iconPath+' has PNG signature');}
+ assert.equal((await request('/app.js')).status,302,'private app bundle remains auth-gated');
 });

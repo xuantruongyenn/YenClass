@@ -49,7 +49,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 24px 0; }
 .sidebar { position: sticky; top: 0; height: 100vh; height: 100dvh; background: var(--sidebar); color: #c0d0d4; padding: 22px 16px 18px; display: flex; flex-direction: column; z-index: 30; overflow-y: auto; overflow-x: hidden; }
 .sidebar-backdrop { display: none; position: fixed; inset: 0; background: #0f293152; backdrop-filter: blur(2px); z-index: 29; }
 .sidebar-backdrop.open { display: block; }
-.sidebar-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding-bottom: 20px; }
+.sidebar-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 18px; }
 .brand { display: flex; align-items: center; gap: 11px; padding: 0 8px; color: #fff; min-width: 0; }
 .brand:hover { text-decoration: none; }
 .brand-mark { width: 40px; height: 40px; display: grid; place-items: center; background: #eab56f; color: #193941; border-radius: 12px 12px 12px 3px; flex-shrink: 0; }
@@ -336,6 +336,12 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--teal); width: 
 .account-meta span:first-child { color: #5e7a86; }
 .account-meta strong { color: #244552; font-weight: 600; overflow-wrap: anywhere; }
 .recovery-key-box { margin: 16px 0; padding: 18px 16px; border-radius: 10px; background: #eef7f6; border: 1.5px dashed #5ba3ac; text-align: center; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 1.18rem; font-weight: 700; letter-spacing: 1px; color: #0f4c55; word-break: break-all; user-select: all; }
+.reminder-group { padding: 12px 14px; margin: 10px 0; border-radius: 10px; background: #f7fbfa; border: 1px solid #e1ecea; }
+.reminder-group .check-label { margin: 0; min-height: 36px; }
+.reminder-group .form-grid { margin-top: 10px; }
+.reminder-group .field { margin-bottom: 6px; }
+.reminder-group .sub-check { margin-top: 4px; font-size: var(--font-label); color: #547280; }
+.reminder-group .small-text { margin: 4px 0 0; }
 .guide-list { padding: 4px 24px; }
 .guide-list > div { display: flex; align-items: flex-start; gap: 19px; padding: 25px 0; border-bottom: 1px solid #e7eef1; }
 .guide-list > div:last-child { border-bottom: 0; }

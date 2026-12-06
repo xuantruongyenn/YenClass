@@ -284,8 +284,14 @@ test('Push API endpoints handle subscribe, settings, test push, 410 cleanup, uns
 });
 
 test('Cron worker converts Vietnam time, respects only_when_pending, prevents duplicate daily sends, and prunes 410 endpoints', async t => {
-  assert.deepEqual(vietnamNowParts(Date.parse('2026-11-19T14:30:00Z')), { date: '2026-11-19', timeSlot: '21:30' });
-  assert.deepEqual(vietnamNowParts(Date.parse('2026-11-19T17:05:00Z')), { date: '2026-11-20', timeSlot: '00:00' });
+  const p2130 = vietnamNowParts(Date.parse('2026-11-19T14:30:00Z'));
+  assert.equal(p2130.date, '2026-11-19');
+  assert.equal(p2130.timeSlot, '21:30');
+  assert.equal(p2130.slot15, 30);
+  const p0005 = vietnamNowParts(Date.parse('2026-11-19T17:05:00Z'));
+  assert.equal(p0005.date, '2026-11-20');
+  assert.equal(p0005.timeSlot, '00:00');
+  assert.equal(p0005.slot15, 0);
   assert.equal(reminderWorker.fetch().status, 404);
 
   const db = new DatabaseSync(':memory:');
@@ -365,17 +371,82 @@ test('Cron worker converts Vietnam time, respects only_when_pending, prevents du
   assert.match(buildReminderPayload({ pendingToday: 0, totalToday: 0, remindTime: '21:30' }).body, /21:30/);
 });
 
-test('005-push-reminders.sql migration applies cleanly and idempotently', () => {
+test('005-push-reminders.sql and 007-smart-reminders.sql migrations apply cleanly', () => {
   const db = new DatabaseSync(':memory:');
   try {
-    const sql = readFileSync(new URL('../cloudflare/migrations/005-push-reminders.sql', import.meta.url), 'utf8');
-    db.exec(sql);
-    db.exec(sql);
+    const sql5 = readFileSync(new URL('../cloudflare/migrations/005-push-reminders.sql', import.meta.url), 'utf8');
+    const sql7 = readFileSync(new URL('../cloudflare/migrations/007-smart-reminders.sql', import.meta.url), 'utf8');
+    db.exec(sql5);
+    db.exec(sql5);
+    db.exec(sql7);
     const cols = db.prepare('PRAGMA table_info(push_subscriptions)').all().map(c => c.name);
-    for (const col of ['id', 'user_id', 'auth_source', 'book_id', 'endpoint', 'p256dh', 'auth', 'enabled', 'remind_time', 'only_when_pending', 'last_sent_date']) {
+    for (const col of ['id', 'user_id', 'auth_source', 'book_id', 'endpoint', 'p256dh', 'auth', 'enabled', 'daily_reminder', 'remind_time', 'only_when_pending', 'class_reminder', 'class_lead_minutes', 'tuition_reminder', 'tuition_day', 'last_sent_date', 'last_class_sent_key', 'last_tuition_sent_month']) {
       assert.ok(cols.includes(col), 'missing column ' + col);
     }
   } finally {
     db.close();
   }
+});
+
+test('Cron worker sends pre-class reminders and monthly tuition reminders without duplicates', async t => {
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  db.exec(readFileSync(new URL('../cloudflare/schema.sql', import.meta.url), 'utf8'));
+  const DB = makeD1(db);
+  const vapid = await generateVapidKeys();
+  const env = {
+    DB,
+    VAPID_PUBLIC_KEY: vapid.publicKey,
+    VAPID_PRIVATE_JWK: vapid.privateJwk,
+    VAPID_SUBJECT: 'mailto:xuantruongyen@gmail.com',
+  };
+
+  // Book with a class at 17:30 on 2026-11-28 and unpaid + unbilled tuition for 2026-11
+  const state = emptyState();
+  state.classes.push({ id: 'c1', name: 'Toán K1', days: [6], start: '17:30', end: '19:00', rate: 100000 });
+  state.sessions.push({
+    id: 's-1730', classId: 'c1', date: '2026-11-28', start: '17:30', end: '19:00', status: 'scheduled',
+    attendance: { st2: { status: 'present', rate: 100000 } },
+  });
+  state.invoices.push({
+    id: 'inv1', studentId: 'st1', month: '2026-11', total: 400000, payments: [{ id: 'pay1', amount: 100000 }], notifiedAt: null,
+  });
+  db.prepare('INSERT INTO app_state(id,data,revision,updated_at) VALUES(?,?,1,?)').run('teacher:smart1', JSON.stringify(state), '2026-11-28T00:00:00Z');
+
+  const sub = await makeSubscriber();
+  db.prepare('INSERT INTO push_subscriptions(id,user_id,auth_source,book_id,endpoint,p256dh,auth,enabled,daily_reminder,remind_time,only_when_pending,class_reminder,class_lead_minutes,tuition_reminder,tuition_day,created_at,updated_at) VALUES(?,?,?,?,?,?,?,1,1,?,1,1,30,1,28,?,?)')
+    .run('ps1', 'smart1', 'teacher', 'teacher:smart1', sub.subscription.endpoint, sub.subscription.p256dh, sub.subscription.auth, '21:30', '2026-11-28', '2026-11-28');
+
+  const pushed = [];
+  const captureFetch = async (_url, init) => {
+    const plain = JSON.parse(await decryptAes128Gcm(new Uint8Array(init.body), sub));
+    pushed.push(plain);
+    return new Response(null, { status: 201 });
+  };
+
+  // 09:00 VN on 28th (02:00 UTC) -> sends monthly tuition reminder
+  const tuitionRun1 = await runDailyReminders(env, { now: () => Date.parse('2026-11-28T02:00:00Z'), fetchImpl: captureFetch });
+  assert.equal(tuitionRun1.tuitionSent, 1);
+  assert.equal(pushed.length, 1);
+  assert.match(pushed[0].title, /Nhắc học phí tháng 11\/2026/);
+  assert.match(pushed[0].body, /1 học sinh chưa đóng đủ/);
+  assert.match(pushed[0].body, /1 học sinh chưa lập phiếu/);
+  assert.equal(pushed[0].url, '/#tuition');
+
+  // Re-running at 09:00 VN does NOT duplicate tuition reminder
+  const tuitionRun2 = await runDailyReminders(env, { now: () => Date.parse('2026-11-28T02:00:00Z'), fetchImpl: captureFetch });
+  assert.equal(tuitionRun2.tuitionSent, 0);
+
+  // 17:00 VN (10:00 UTC) -> 30 minutes before 17:30 class -> sends pre-class reminder
+  const classRun1 = await runDailyReminders(env, { now: () => Date.parse('2026-11-28T10:00:00Z'), fetchImpl: captureFetch });
+  assert.equal(classRun1.classSent, 1);
+  assert.equal(pushed.length, 2);
+  assert.match(pushed[1].title, /Sắp đến giờ dạy/);
+  assert.match(pushed[1].body, /Toán K1/);
+  assert.match(pushed[1].body, /17:30–19:00/);
+  assert.equal(pushed[1].url, '/#calendar');
+
+  // 17:15 VN (10:15 UTC) -> same class already reminded -> does NOT duplicate
+  const classRun2 = await runDailyReminders(env, { now: () => Date.parse('2026-11-28T10:15:00Z'), fetchImpl: captureFetch });
+  assert.equal(classRun2.classSent, 0);
 });

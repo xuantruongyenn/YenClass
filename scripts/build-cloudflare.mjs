@@ -3,8 +3,8 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),out=path.join(root,'dist-cloudflare');
-const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.svg':'image/svg+xml','.webmanifest':'application/manifest+json; charset=utf-8','.png':'image/png','.txt':'text/plain; charset=utf-8','.xml':'application/xml; charset=utf-8'};
-const binaryExt=new Set(['.png']);
+const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.svg':'image/svg+xml','.webmanifest':'application/manifest+json; charset=utf-8','.png':'image/png','.webp':'image/webp','.jpg':'image/jpeg','.jpeg':'image/jpeg','.txt':'text/plain; charset=utf-8','.xml':'application/xml; charset=utf-8'};
+const binaryExt=new Set(['.png','.webp','.jpg','.jpeg']);
 async function assets(directory){const result={};for(const file of await readdir(directory)){const ext=path.extname(file);if(!types[ext])continue;if(binaryExt.has(ext))result['/'+file]={type:types[ext],encoding:'base64',body:(await readFile(path.join(directory,file))).toString('base64')};else result['/'+file]={type:types[ext],body:await readFile(path.join(directory,file),'utf8')};}return result;}
 const publicAssets=await assets(path.join(root,'public')),authAssets=await assets(path.join(root,'cloudflare/public'));
 for(const pwaFile of ['/manifest.webmanifest','/sw.js','/favicon.svg','/apple-touch-icon.png','/icon-192.png','/icon-512.png','/icon-maskable-512.png'])if(publicAssets[pwaFile]){authAssets[pwaFile]=publicAssets[pwaFile];delete publicAssets[pwaFile];}

@@ -137,7 +137,7 @@ export function createPasswordApp(core,authAssets,{now=()=>Date.now(),makeDemoSt
       const pageKey=PUBLIC_PAGES[path];
       if(pageKey&&authAssets[pageKey])return assetResponse(authAssets[pageKey],request,path,{cache:'public, max-age=300'});
       if(authAssets[path]&&!TEMPLATE_ASSETS.has(path)){
-        const cache=path==='/sw.js'||path==='/site.css'?'no-cache':/\.(png|svg|webmanifest)$/.test(path)?'public, max-age=86400':/\.(txt|xml)$/.test(path)?'public, max-age=3600':'no-store';
+        const cache=path==='/sw.js'||path==='/site.css'||path==='/site.js'?'no-cache':/\.(png|jpg|jpeg|webp|svg|webmanifest)$/.test(path)?'public, max-age=86400':/\.(txt|xml)$/.test(path)?'public, max-age=3600':'no-store';
         const extra=path==='/sw.js'?{'service-worker-allowed':'/'}:{};
         return assetResponse(authAssets[path],request,path,{cache,extra});
       }
@@ -322,42 +322,62 @@ export function createPasswordApp(core,authAssets,{now=()=>Date.now(),makeDemoSt
       }
       if(path.startsWith('/api/push/')) {
         const validTime=v=>typeof v==='string'&&/^(?:[01]\d|2[0-3]):(?:00|30)$/.test(v);
+        const validLead=v=>[15,30,60].includes(Number(v))?Number(v):30;
+        const validTuitionDay=v=>[1,5,10,25,28].includes(Number(v))?Number(v):28;
         const src=user.auth_source==='teacher'?'teacher':'legacy';
         if(path==='/api/push/status'&&request.method==='GET') {
           const supported=Boolean(env?.VAPID_PUBLIC_KEY);
-          if(user.role==='demo')return json({supported,publicKey:env?.VAPID_PUBLIC_KEY||'',demoAccount:true,enabled:false,remindTime:'21:30',onlyWhenPending:true,deviceCount:0,deviceSubscribed:false});
-          const rows=(await DB.prepare('SELECT id,endpoint,enabled,remind_time,only_when_pending FROM push_subscriptions WHERE user_id=? AND auth_source=?').bind(user.id,src).all())?.results||[];
+          if(user.role==='demo')return json({supported,publicKey:env?.VAPID_PUBLIC_KEY||'',demoAccount:true,enabled:false,dailyReminder:true,remindTime:'21:30',onlyWhenPending:true,classReminder:true,classLeadMinutes:30,tuitionReminder:true,tuitionDay:28,deviceCount:0,deviceSubscribed:false});
+          const rows=(await DB.prepare('SELECT id,endpoint,enabled,daily_reminder,remind_time,only_when_pending,class_reminder,class_lead_minutes,tuition_reminder,tuition_day FROM push_subscriptions WHERE user_id=? AND auth_source=?').bind(user.id,src).all())?.results||[];
           const ep=url.searchParams.get('endpoint')||'';
           const match=ep?rows.find(r=>r.endpoint===ep):null;
           const first=match||rows[0]||null;
-          return json({supported,publicKey:env?.VAPID_PUBLIC_KEY||'',demoAccount:false,enabled:Boolean(first?.enabled),remindTime:first?.remind_time||'21:30',onlyWhenPending:first?Boolean(first.only_when_pending):true,deviceCount:rows.filter(r=>r.enabled).length,deviceSubscribed:Boolean(match?.enabled)});
+          return json({
+            supported,
+            publicKey:env?.VAPID_PUBLIC_KEY||'',
+            demoAccount:false,
+            enabled:Boolean(first?.enabled),
+            dailyReminder:first?first.daily_reminder!==0:true,
+            remindTime:first?.remind_time||'21:30',
+            onlyWhenPending:first?Boolean(first.only_when_pending):true,
+            classReminder:first?first.class_reminder!==0:true,
+            classLeadMinutes:validLead(first?.class_lead_minutes),
+            tuitionReminder:first?first.tuition_reminder!==0:true,
+            tuitionDay:validTuitionDay(first?.tuition_day),
+            deviceCount:rows.filter(r=>r.enabled).length,
+            deviceSubscribed:Boolean(match?.enabled),
+          });
         }
         if(request.method!=='POST')return json({error:'Phương thức không hợp lệ.'},405);
         if(request.headers.get('origin')!==url.origin)return json({error:'Yêu cầu không hợp lệ.'},403);
-        if(user.role==='demo')return json({error:'Hãy tạo tài khoản giáo viên miễn phí để bật thông báo nhắc hằng ngày.'},403);
+        if(user.role==='demo')return json({error:'Hãy tạo tài khoản giáo viên miễn phí để bật thông báo nhắc tự động.'},403);
         if(quota)return json(quota,503,{'retry-after':String(quota.writeBlockedUntil-time)});
         const data=await bodyJSON(request);
         const nowIso=new Date(now()).toISOString();
+        const dailyReminder=data?.dailyReminder===false?0:1;
+        const remindTime=validTime(data?.remindTime)?data.remindTime:'21:30';
+        const onlyWhenPending=data?.onlyWhenPending===false?0:1;
+        const classReminder=data?.classReminder===false?0:1;
+        const classLeadMinutes=validLead(data?.classLeadMinutes);
+        const tuitionReminder=data?.tuitionReminder===false?0:1;
+        const tuitionDay=validTuitionDay(data?.tuitionDay);
         if(path==='/api/push/subscribe') {
           const ep=typeof data?.endpoint==='string'?data.endpoint.trim():'';
           const p256dh=typeof data?.keys?.p256dh==='string'?data.keys.p256dh.trim():'';
           const authKey=typeof data?.keys?.auth==='string'?data.keys.auth.trim():'';
-          const remindTime=validTime(data?.remindTime)?data.remindTime:'21:30';
-          const onlyWhenPending=data?.onlyWhenPending===false?0:1;
           if(!ep||ep.length>1000||!ep.startsWith('https://'))return json({error:'Địa chỉ nhận thông báo không hợp lệ.'},400);
           if(!/^[A-Za-z0-9_-]{80,120}$/.test(p256dh)||!/^[A-Za-z0-9_-]{20,32}$/.test(authKey))return json({error:'Khóa mã hóa thông báo không hợp lệ.'},400);
           const existing=(await DB.prepare('SELECT id,endpoint FROM push_subscriptions WHERE user_id=? AND auth_source=?').bind(user.id,src).all())?.results||[];
           if(!existing.some(r=>r.endpoint===ep)&&existing.length>=5)return json({error:'Mỗi tài khoản hỗ trợ tối đa 5 thiết bị nhận thông báo.'},400);
           const ua=String(request.headers.get('user-agent')||'').slice(0,180);
-          await DB.prepare('INSERT INTO push_subscriptions (id,user_id,auth_source,book_id,endpoint,p256dh,auth,enabled,remind_time,only_when_pending,user_agent,created_at,updated_at) VALUES (?,?,?,?,?,?,?,1,?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET user_id=excluded.user_id,auth_source=excluded.auth_source,book_id=excluded.book_id,p256dh=excluded.p256dh,auth=excluded.auth,enabled=1,remind_time=excluded.remind_time,only_when_pending=excluded.only_when_pending,user_agent=excluded.user_agent,updated_at=excluded.updated_at')
-            .bind(crypto.randomUUID(),user.id,src,bookId,ep,p256dh,authKey,remindTime,onlyWhenPending,ua,nowIso,nowIso).run();
-          return json({ok:true,enabled:true,remindTime,onlyWhenPending:Boolean(onlyWhenPending)});
+          await DB.prepare('INSERT INTO push_subscriptions (id,user_id,auth_source,book_id,endpoint,p256dh,auth,enabled,daily_reminder,remind_time,only_when_pending,class_reminder,class_lead_minutes,tuition_reminder,tuition_day,user_agent,created_at,updated_at) VALUES (?,?,?,?,?,?,?,1,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET user_id=excluded.user_id,auth_source=excluded.auth_source,book_id=excluded.book_id,p256dh=excluded.p256dh,auth=excluded.auth,enabled=1,daily_reminder=excluded.daily_reminder,remind_time=excluded.remind_time,only_when_pending=excluded.only_when_pending,class_reminder=excluded.class_reminder,class_lead_minutes=excluded.class_lead_minutes,tuition_reminder=excluded.tuition_reminder,tuition_day=excluded.tuition_day,user_agent=excluded.user_agent,updated_at=excluded.updated_at')
+            .bind(crypto.randomUUID(),user.id,src,bookId,ep,p256dh,authKey,dailyReminder,remindTime,onlyWhenPending,classReminder,classLeadMinutes,tuitionReminder,tuitionDay,ua,nowIso,nowIso).run();
+          return json({ok:true,enabled:true,dailyReminder:Boolean(dailyReminder),remindTime,onlyWhenPending:Boolean(onlyWhenPending),classReminder:Boolean(classReminder),classLeadMinutes,tuitionReminder:Boolean(tuitionReminder),tuitionDay});
         }
         if(path==='/api/push/settings') {
-          const remindTime=validTime(data?.remindTime)?data.remindTime:'21:30';
-          const onlyWhenPending=data?.onlyWhenPending===false?0:1;
-          await DB.prepare('UPDATE push_subscriptions SET remind_time=?,only_when_pending=?,updated_at=? WHERE user_id=? AND auth_source=?').bind(remindTime,onlyWhenPending,nowIso,user.id,src).run();
-          return json({ok:true,remindTime,onlyWhenPending:Boolean(onlyWhenPending)});
+          await DB.prepare('UPDATE push_subscriptions SET daily_reminder=?,remind_time=?,only_when_pending=?,class_reminder=?,class_lead_minutes=?,tuition_reminder=?,tuition_day=?,updated_at=? WHERE user_id=? AND auth_source=?')
+            .bind(dailyReminder,remindTime,onlyWhenPending,classReminder,classLeadMinutes,tuitionReminder,tuitionDay,nowIso,user.id,src).run();
+          return json({ok:true,dailyReminder:Boolean(dailyReminder),remindTime,onlyWhenPending:Boolean(onlyWhenPending),classReminder:Boolean(classReminder),classLeadMinutes,tuitionReminder:Boolean(tuitionReminder),tuitionDay});
         }
         if(path==='/api/push/unsubscribe') {
           const ep=typeof data?.endpoint==='string'?data.endpoint.trim():'';
@@ -374,7 +394,12 @@ export function createPasswordApp(core,authAssets,{now=()=>Date.now(),makeDemoSt
             ? await DB.prepare('SELECT * FROM push_subscriptions WHERE user_id=? AND auth_source=? AND endpoint=?').bind(user.id,src,ep).first()
             : await DB.prepare('SELECT * FROM push_subscriptions WHERE user_id=? AND auth_source=? AND enabled=1 ORDER BY updated_at DESC LIMIT 1').bind(user.id,src).first();
           if(!sub)return json({error:'Thiết bị này chưa bật thông báo nhắc.'},404);
-          const result=await sendWebPush(sub,{title:'Hofuda · Kiểm tra thông báo',body:`Thông báo đang hoạt động tốt! Hofuda sẽ nhắc bạn lúc ${sub.remind_time} mỗi ngày.`,url:'/#overview',tag:'hofuda-test'},{publicKey:env.VAPID_PUBLIC_KEY,privateJwk:env.VAPID_PRIVATE_JWK,subject:env.VAPID_SUBJECT},{now});
+          const activeModes=[];
+          if(sub.class_reminder!==0)activeModes.push(`lịch dạy (trước ${validLead(sub.class_lead_minutes)} phút)`);
+          if(sub.daily_reminder!==0)activeModes.push(`ghi chép (${sub.remind_time})`);
+          if(sub.tuition_reminder!==0)activeModes.push(`học phí (ngày ${validTuitionDay(sub.tuition_day)} hàng tháng)`);
+          const summary=activeModes.length?`Đang bật nhắc: ${activeModes.join(', ')}.`:'Thông báo đang hoạt động tốt!';
+          const result=await sendWebPush(sub,{title:'Hofuda · Kiểm tra thông báo',body:summary,url:'/#overview',tag:'hofuda-test'},{publicKey:env.VAPID_PUBLIC_KEY,privateJwk:env.VAPID_PRIVATE_JWK,subject:env.VAPID_SUBJECT},{now});
           if(result.gone){await DB.prepare('DELETE FROM push_subscriptions WHERE id=?').bind(sub.id).run();return json({error:'Đăng ký thông báo trên thiết bị đã hết hạn. Hãy bật lại.'},410);}
           if(!result.ok)return json({error:'Trình duyệt hoặc máy chủ thông báo chưa nhận được (mã '+result.status+').'},502);
           return json({ok:true});

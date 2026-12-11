@@ -21,7 +21,7 @@ function fixture({mustChange=0}={}) {
   }
   return app.fetch(req(path,method,data,session,patch),{DB});
  };
- const login=async(username='truong',password=proof)=>{const response=await send('/api/auth/login','POST',{username,proof:password});return {response,cookie:response.headers.get('set-cookie')?.split(';')[0]}};
+ const login=async(email='owner@example.test',password=proof)=>{const response=await send('/api/auth/login','POST',{email,proof:password});return {response,cookie:response.headers.get('set-cookie')?.split(';')[0]}};
  return {sqlite,DB,app,req,send,login,setTime:value=>clock=value};
 }
 test('standalone protects data and pages even when Sites identity and fake session headers are supplied',async t=>{
@@ -33,7 +33,7 @@ test('standalone protects data and pages even when Sites identity and fake sessi
 });
 test('password options reveal only a salt and work factor; a stored verifier cannot be used to sign in',async t=>{
  const f=fixture();t.after(()=>f.sqlite.close());const r=await f.send('/api/auth/options');const options=await r.json();assert.deepEqual(options,{salt,iterations:600000});assert.equal(r.headers.get('cache-control'),'no-store');
- for(const [name,p] of [['truong','0'.repeat(64)],['not-the-owner',proof],['truong',verifier]])assert.equal((await f.login(name,p)).response.status,401);
+ for(const [name,p] of [['owner@example.test','0'.repeat(64)],['truong',proof],['not-the-owner@example.test',proof],['owner@example.test',verifier]])assert.equal((await f.login(name,p)).response.status,401);
  const status=await(await f.send('/api/auth/status')).json();assert.deepEqual(status,{authenticated:false});
 });
 test('valid email or username creates an opaque, secure HttpOnly session and permits the existing state API',async t=>{
@@ -46,7 +46,7 @@ test('valid email or username creates an opaque, secure HttpOnly session and per
 });
 test('cross-site sign-in, sign-out and password changes are rejected before their mutations',async t=>{
  const f=fixture();t.after(()=>f.sqlite.close());
- for(const path of ['login','logout','password'])assert.equal((await f.send('/api/auth/'+path,'POST',{username:'truong',proof},'',{origin:'https://attacker.test'})).status,403);
+ for(const path of ['login','logout','password'])assert.equal((await f.send('/api/auth/'+path,'POST',{email:'owner@example.test',proof},'',{origin:'https://attacker.test'})).status,403);
  assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM auth_sessions').get().n,0);
 });
 test('initial account must change password before reading or writing the classroom',async t=>{
@@ -55,7 +55,7 @@ test('initial account must change password before reading or writing the classro
  assert.equal((await f.send('/api/state','PUT',{revision:0,state:emptyState()},first.cookie)).status,403);
  const changed=await f.send('/api/auth/password','POST',{oldProof:proof,newProof:nextProof,newSalt:nextSalt},first.cookie);assert.equal(changed.status,200);const newCookie=changed.headers.get('set-cookie').split(';')[0];
  assert.equal((await f.send('/api/state','GET',undefined,first.cookie)).status,401);assert.equal((await f.send('/api/state','GET',undefined,newCookie)).status,200);
- assert.equal((await f.login()).response.status,401);assert.equal((await f.login('truong',nextProof)).response.status,200);
+ assert.equal((await f.login()).response.status,401);assert.equal((await f.login('owner@example.test',nextProof)).response.status,200);
  const row=f.sqlite.prepare('SELECT * FROM auth_users').get();assert.equal(row.must_change_password,0);assert.equal(row.password_version,2);assert.notEqual(row.verifier,nextProof);assert.equal(row.client_salt,nextSalt);
 });
 test('changing a password requires the current proof and invalidates every old session',async t=>{
@@ -71,13 +71,13 @@ test('logout revokes its session and expired sessions cannot read data',async t=
  f.setTime(Date.parse('2026-11-27T00:00:00Z'));assert.equal((await f.send('/api/state','GET',undefined,two.cookie)).status,401);
 });
 test('attempt limits persist in D1 and reset only when the window expires',async t=>{
- const f=fixture();t.after(()=>f.sqlite.close());for(let i=0;i<20;i++)assert.equal((await f.login('truong','0'.repeat(64))).response.status,401);
+ const f=fixture();t.after(()=>f.sqlite.close());for(let i=0;i<20;i++)assert.equal((await f.login('owner@example.test','0'.repeat(64))).response.status,401);
  const blocked=(await f.login()).response;assert.equal(blocked.status,429);assert.ok(Number(blocked.headers.get('retry-after'))>0);
  f.setTime(Date.parse('2026-11-19T00:16:00Z'));assert.equal((await f.login()).response.status,200);
 });
 test('malformed/large authentication payloads and HTTP cannot create sessions',async t=>{
  const f=fixture();t.after(()=>f.sqlite.close());assert.equal((await f.send('/api/auth/login','POST',{proof:'x'.repeat(5000)})).status,413);
- const req=new Request('http://classroom.test/api/auth/login',{method:'POST',headers:{origin:'http://classroom.test','content-type':'application/json'},body:JSON.stringify({username:'truong',proof})});assert.equal((await f.app.fetch(req,{DB:f.DB})).status,400);
+ const req=new Request('http://classroom.test/api/auth/login',{method:'POST',headers:{origin:'http://classroom.test','content-type':'application/json'},body:JSON.stringify({email:'owner@example.test',proof})});assert.equal((await f.app.fetch(req,{DB:f.DB})).status,400);
  assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM auth_sessions').get().n,0);
 });
 test('legacy lopcoyen.truongdx.id.vn domain redirects permanently to hofuda.truongdx.id.vn',async t=>{

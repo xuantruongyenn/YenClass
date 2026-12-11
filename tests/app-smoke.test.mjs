@@ -19,7 +19,7 @@ class MockFormData {
   getAll(name) { const value = this.entries[name]; return value == null ? [] : Array.isArray(value) ? value : [value]; }
   has(name) { return name in this.entries; }
 }
-async function boot(initialState = null, failGet = false,metadata={}) {
+async function boot(initialState = null, failGet = false,metadata={},fetchHook=null,opts={}) {
   const elements = new Map();
   const listeners = new Map();
   const document = { body: node(), activeElement: node(), querySelector(selector){if(!elements.has(selector))elements.set(selector,node());return elements.get(selector)}, addEventListener(type,callback){listeners.set(type,callback)}, createElement(){return node()} };
@@ -28,14 +28,15 @@ async function boot(initialState = null, failGet = false,metadata={}) {
   const fetch = async (url, options = {}) => {
     requests.push({url,options});
     if (!options.method) return { ok: !failGet, status: failGet ? 503 : 200, json: async()=>({state:stored,revision,...metadata}) };
+    if (fetchHook) { const custom = await fetchHook(url, options); if (custom) return custom; }
     const data = JSON.parse(options.body); assert.equal(data.revision,revision); model.validateState(data.state); stored = data.state; revision++;
     return {ok:true,status:200,json:async()=>({revision})};
   };
   class FixedDate extends Date { constructor(...args){super(...(args.length?args:[fixedNow]))} static now(){return fixedNow} }
-  const context = vm.createContext({ ...model,createPersistenceClient, todayVN: now=>model.todayVN(now ?? new Date(fixedNow)), console, Intl, Date: FixedDate, Math, JSON, Number, String, Object, Array, Set, Map, Error, RegExp, Promise, structuredClone, document, window: {addEventListener(){},scrollTo(){}}, location:{hash:'',reload(){}}, navigator:{clipboard:{writeText:async()=>{}}}, FormData: MockFormData, fetch, setTimeout:()=>0, clearTimeout(){}, URL, Blob });
+  const context = vm.createContext({ ...model,createPersistenceClient, todayVN: now=>model.todayVN(now ?? new Date(fixedNow)), console, Intl, Date: FixedDate, Math, JSON, Number, String, Object, Array, Set, Map, Error, RegExp, Promise, structuredClone, document, window: {addEventListener(){},scrollTo(){},matchMedia:q=>({matches:Boolean(opts.mobileViewport&&/max-width:\s*760px/.test(q))})}, location:{hash:'',reload(){}}, navigator:{clipboard:{writeText:async()=>{}}}, FormData: MockFormData, fetch, setTimeout:()=>0, clearTimeout(){}, URL, Blob });
   vm.runInContext(source,context,{filename:'app.js'});
   await context.harness.init();
-  return { app:context.harness, elements, listeners, requests, async change(id,value,dataset={}){await listeners.get('change')({target:{id,value,dataset}})}, async click(dataset){const target={dataset,closest(selector){return selector==='[data-action]'?this:null}};await listeners.get('click')({target})}, async submit(id,fields,dataset={}){await listeners.get('submit')({preventDefault(){},target:{id,fields,dataset}})} };
+  return { app:context.harness, elements, listeners, requests, async change(id,value,dataset={},checked){await listeners.get('change')({target:{id,value,dataset,checked:checked??Boolean(value)}})}, async click(dataset){const target={dataset,closest(selector){return selector==='[data-action]'?this:null}};await listeners.get('click')({target})}, async submit(id,fields,dataset={}){await listeners.get('submit')({preventDefault(){},target:{id,fields,dataset}})} };
 }
 const appHTML = env => env.elements.get('#app').innerHTML;
 const panelHTML = env => env.elements.get('#overlay').innerHTML;
@@ -278,4 +279,97 @@ test('compact calendar selects a day, follows class filters and remains read-onl
 
 test('quota notice keeps the book readable and blocks changes before sending a save request',async()=>{
  const env=await boot(model.emptyState(),false,{writeBlockedUntil:fixedNow/1000+3600,error:'Lưu thay đổi mở lại lúc 07:00 ngày 20/11.'});assert.match(appHTML(env),/Tạm thời chỉ xem và sao lưu/);assert.match(appHTML(env),/Tải bản sao lưu/);const result=await env.app.commit(s=>s.classes.push({id:'blocked',name:'Must not save',days:[2],start:'17:00',end:'18:00',rate:100000}));assert.equal(result,false);assert.equal(env.app.getState().classes.length,0);assert.equal(env.requests.length,1);assert.match(env.elements.get('#toast').textContent,/07:00/);
+});
+
+test('sidebar removes redundant copy and tuition count badge, and renames settings label',async()=>{
+ const env=await boot(model.demoState());
+ const html=appHTML(env);
+ assert.doesNotMatch(html,/HỌC PHỤ ĐẠO|QUẢN LÝ LỚP HỌC|Một nơi nhỏ|Chăm chút từng buổi học|nav-count|bottom-badge|Dữ liệu &amp; hướng dẫn|Dữ liệu & hướng dẫn/);
+ assert.match(html,/Cài đặt &amp; hướng dẫn|Cài đặt & hướng dẫn/);
+ env.app.go('settings');
+ assert.match(appHTML(env),/<h1 class="page-title">Cài đặt &amp; hướng dẫn|<h1 class="page-title">Cài đặt & hướng dẫn/);
+});
+
+test('per-student homework tracking is hidden by default across overview, session and student panels and toggles from settings',async()=>{
+ const initial=tutoringFixture();
+ const lesson=initial.sessions.find(s=>s.classId==='class_a'&&s.date==='2026-11-17');
+ lesson.homeworkAssigned=true;lesson.homework='Làm bài 1–5';
+ model.setAttendance(initial,lesson.id,'pupil_a','present');
+ const env=await boot(initial);
+ assert.doesNotMatch(appHTML(env),/data-action="homework-pending"|cần theo dõi bài tập/);
+ assert.match(appHTML(env),/data-action="session-pending"|chưa hoàn tất điểm danh/);
+ env.app.openSession(lesson.id);
+ assert.doesNotMatch(panelHTML(env),/Theo dõi bài tập từng học sinh|name="homeworkAssigned"/);
+ await env.click({action:'student-open',id:'pupil_a'});
+ assert.match(panelHTML(env),/Làm bài 1–5/);
+ assert.doesNotMatch(panelHTML(env),/Chưa nộp|Đã nộp/);
+ env.app.go('settings');
+ assert.match(appHTML(env),/id="toggle-track-homework"/);
+ await env.change('toggle-track-homework',true,{},true);
+ assert.equal(env.app.getState().settings.trackStudentHomework,true);
+ env.app.go('overview');
+ assert.match(appHTML(env),/data-action="homework-pending"/);
+ env.app.openSession(lesson.id);
+ assert.match(panelHTML(env),/Theo dõi bài tập từng học sinh/);
+ assert.match(panelHTML(env),/name="homeworkAssigned"/);
+ await env.click({action:'student-open',id:'pupil_a'});
+ assert.match(panelHTML(env),/Chưa nộp/);
+});
+
+test('rapid attendance clicks and completed toggle apply optimistically without dropping clicks, coalesce saves, and rollback on failure',async()=>{
+ const initial=tutoringFixture();
+ const lesson=initial.sessions.find(s=>s.classId==='class_a'&&s.date==='2026-11-17');
+ let releaseFirst, firstStarted, failNext=false, putCalls=0;
+ const firstGate=new Promise(r=>{releaseFirst=r;});
+ const firstReady=new Promise(r=>{firstStarted=r;});
+ const env=await boot(initial,false,{},async()=>{
+  putCalls++;
+  if(failNext)return {ok:false,status:503,json:async()=>({error:'Lỗi mạng tạm thời.'})};
+  if(putCalls===1){firstStarted();await firstGate;}
+  return null;
+ });
+ env.app.openSession(lesson.id);
+ const p1=env.click({action:'attendance',session:lesson.id,student:'pupil_a',value:'present'});
+ await firstReady;
+ // State updated immediately before the first network request resolved:
+ assert.equal(env.app.getState().sessions.find(s=>s.id===lesson.id).attendance.pupil_a.status,'present');
+ // Rapidly click second student and toggle completed while first PUT is still in flight:
+ const p2=env.click({action:'attendance',session:lesson.id,student:'pupil_c',value:'absent'});
+ const p3=env.change('',true,{sessionComplete:lesson.id},true);
+ assert.equal(env.app.getState().sessions.find(s=>s.id===lesson.id).attendance.pupil_c.status,'absent');
+ assert.equal(env.app.getState().sessions.find(s=>s.id===lesson.id).status,'completed');
+ assert.match(panelHTML(env),/Đã dạy/);
+ releaseFirst();
+ await Promise.all([p1,p2,p3]);
+ assert.equal(putCalls,2,'rapid queued updates coalesce into 2 sequential saves without conflicts');
+ assert.equal(env.app.getRevision(),3);
+ // Verify rollback if a subsequent save fails:
+ failNext=true;
+ await env.click({action:'attendance',session:lesson.id,student:'pupil_a',value:'absent'});
+ assert.equal(env.app.getState().sessions.find(s=>s.id===lesson.id).attendance.pupil_a.status,'present','failed save reverts optimistic state');
+});
+
+test('mobile calendar day tap opens bottom sheet with prev/next navigation and prefilled add-session date, while desktop/tablet stays inline', async()=>{
+ const desktop=await boot(tutoringFixture());
+ desktop.app.go('calendar');
+ await desktop.click({action:'calendar-day',value:'2026-11-17'});
+ assert.equal(panelHTML(desktop),'','tablet/desktop should keep inline day agenda without opening bottom sheet');
+
+ const mobile=await boot(tutoringFixture(),false,{},null,{mobileViewport:true});
+ mobile.app.go('calendar');
+ await mobile.click({action:'calendar-day',value:'2026-11-17'});
+ assert.match(panelHTML(mobile),/class="day-sheet"/);
+ assert.match(panelHTML(mobile),/Lớp A/);
+ assert.match(panelHTML(mobile),/data-date="2026-11-17"/);
+
+ await mobile.click({action:'day-sheet-shift',value:'1'});
+ assert.match(panelHTML(mobile),/data-date="2026-11-18"/);
+ assert.match(panelHTML(mobile),/Ngày này chưa có buổi học/);
+
+ await mobile.click({action:'session-new',date:'2026-11-18'});
+ assert.match(panelHTML(mobile),/id="session-new-form"/);
+ assert.match(panelHTML(mobile),/name="date" value="2026-11-18"/);
+
+ await mobile.click({action:'close'});
+ assert.equal(panelHTML(mobile),'');
 });

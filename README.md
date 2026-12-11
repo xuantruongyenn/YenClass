@@ -19,7 +19,7 @@ Mẫu gồm 18 học sinh giả lập, 3 lớp chính, 3 lịch phụ đạo c�
 
 ## Tài khoản giáo viên và sổ riêng
 
-Mở https://hofuda.truongdx.id.vn/register hoặc bấm **Tạo tài khoản giáo viên** tại trang đăng nhập. Nhập tên thầy/cô, tên đăng nhập và mật khẩu tối thiểu 12 ký tự. Đăng ký xong mở ngay sổ trống riêng; mỗi tài khoản dùng đầy đủ lớp học, học sinh, lịch, điểm danh, học phí và sao lưu/nhập dữ liệu. Đăng nhập lại cùng tài khoản trên thiết bị khác để dùng tiếp sổ đó. Đăng ký không yêu cầu email; tài khoản cũ vẫn có thể đăng nhập bằng email đã được cấp.
+Mở https://hofuda.truongdx.id.vn/register hoặc bấm **Tạo tài khoản giáo viên** tại trang đăng nhập. Nhập tên thầy/cô, email, mật khẩu tối thiểu 8 ký tự và trả lời 3 câu hỏi bí mật (tiếng Việt có dấu, không phân biệt chữ hoa/thường) để tự khôi phục mật khẩu nếu quên. Đăng ký xong mở ngay sổ trống riêng; mỗi tài khoản dùng đầy đủ lớp học, học sinh, lịch, điểm danh, học phí và sao lưu/nhập dữ liệu. Đăng nhập lại cùng email trên thiết bị khác để dùng tiếp sổ đó.
 
 Server chọn sổ từ phiên đăng nhập đã xác thực. Sổ gốc của tài khoản hiện tại giữ nguyên tại `classroom`; tài khoản mới lưu ở `teacher:<ID ngẫu nhiên của tài khoản>`. Demo tiếp tục tách theo từng phiên. Đổi tài khoản ở tab khác sẽ chặn lần lưu từ tab còn giữ sổ cũ và yêu cầu tải lại trang. Không có chức năng chia sẻ sổ giữa các tài khoản hoặc phân cấp quyền trong một sổ.
 

@@ -105,8 +105,9 @@ export function createWorker(assets, {stateId = 'classroom',storage='legacy'} = 
       const asset = assets[path];
       if (!asset) return new Response('Not found', { status: 404 });
       const body = request.method === 'HEAD' ? null : asset.encoding === 'base64' ? Uint8Array.from(atob(asset.body), c => c.charCodeAt(0)) : asset.body;
+      const cacheControl = path === '/index.html' ? 'no-store' : path !== '/sw.js' && url.searchParams.has('v') ? 'private, max-age=31536000, immutable' : 'no-cache';
       return new Response(body, {
-        headers: { ...securityHeaders, 'content-type': asset.type, 'cache-control': 'no-cache', ...(path === '/sw.js' ? { 'service-worker-allowed': '/' } : {}) },
+        headers: { ...securityHeaders, 'content-type': asset.type, 'cache-control': cacheControl, ...(path === '/sw.js' ? { 'service-worker-allowed': '/' } : {}) },
       });
     },
   };

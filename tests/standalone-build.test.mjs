@@ -18,7 +18,7 @@ test('the deployed bundle serves valid standalone JavaScript and an empty new bo
  const DB={prepare(sql){return{bind(...params){return{sql,params,async first(){return db.prepare(sql).get(...params)||null},async all(){return{results:db.prepare(sql).all(...params)}},async run(){return{meta:{changes:db.prepare(sql).run(...params).changes}}}}}}}};
  DB.batch=async statements=>{db.exec('BEGIN');try{const result=statements.map(s=>{const q=db.prepare(s.sql);return q.columns().length?{results:q.all(...s.params),meta:{changes:0}}:{results:[],meta:{changes:q.run(...s.params).changes}}});db.exec('COMMIT');return result;}catch(error){db.exec('ROLLBACK');throw error;}};
  const request=(path,options={})=>app.fetch(new Request('https://standalone.test'+path,options),{DB});
- const login=await request('/api/auth/login',{method:'POST',headers:{origin:'https://standalone.test','content-type':'application/json'},body:JSON.stringify({username:'test',proof})});assert.equal(login.status,200);
+ const login=await request('/api/auth/login',{method:'POST',headers:{origin:'https://standalone.test','content-type':'application/json'},body:JSON.stringify({email:'test@example.test',proof})});assert.equal(login.status,200);
  const cookie=login.headers.get('set-cookie').split(';')[0];
  const response=await request('/app.js',{headers:{cookie}});assert.equal(response.status,200);const raw=await response.text();
  const folder=mkdtempSync(join(tmpdir(),'yen-standalone-'));t.after(()=>rmSync(folder,{recursive:true,force:true}));const file=join(folder,'app.mjs');writeFileSync(file,raw);
@@ -39,10 +39,10 @@ test('the deployed bundle serves valid standalone JavaScript and an empty new bo
  assert.equal(await context.harness.commit(s=>{s.settings.teacherName='Browser demo change';}),true);
  const sandbox=await(await context.fetch('/api/state')).json();assert.equal(sandbox.state.settings.teacherName,'Browser demo change');assert.equal(JSON.parse(db.prepare('SELECT data FROM app_state WHERE id=?').get('classroom').data).classes[0].name,'Lớp mới');
  const reset=await context.fetch('/api/demo/reset',{method:'POST',headers:{'content-type':'application/json','x-workspace-key':sandbox.workspaceKey},body:'{}'});assert.equal(reset.status,200);assert.equal((await reset.json()).revision,3);
- const authScript=await(await request('/auth.js')).text();writeFileSync(file,authScript);assert.equal(spawnSync(process.execPath,['--check',file],{encoding:'utf8'}).status,0,'login script parses');assert.match(authScript,/options\?username=/);assert.match(authScript,/try-demo/);
- const signup=await request('/api/auth/register',{method:'POST',headers:{origin:'https://standalone.test','content-type':'application/json'},body:JSON.stringify({username:'bundle.teacher',displayName:'Cô giáo mới',salt:demoSalt,proof:demoProof})});assert.equal(signup.status,201);const teacherCookie=signup.headers.get('set-cookie').split(';')[0];
+ const authScript=await(await request('/auth.js')).text();writeFileSync(file,authScript);assert.equal(spawnSync(process.execPath,['--check',file],{encoding:'utf8'}).status,0,'login script parses');assert.match(authScript,/options\?email=/);assert.match(authScript,/try-demo/);
+ const signup=await request('/api/auth/register',{method:'POST',headers:{origin:'https://standalone.test','content-type':'application/json'},body:JSON.stringify({email:'bundle.teacher@edu.vn',displayName:'Cô giáo mới',salt:demoSalt,proof:demoProof,securityAnswers:['Minh An','THPT Chu Văn An','Cô Hương']})});assert.equal(signup.status,201);const teacherCookie=signup.headers.get('set-cookie').split(';')[0];
  context.fetch=(path,options={})=>request(path,{...options,headers:{origin:'https://standalone.test',cookie:teacherCookie,...options.headers}});
- await context.harness.init();assert.equal(context.harness.isDemo(),false);assert.equal(context.harness.getState().classes.length,0);assert.equal(context.harness.getState().settings.teacherName,'Cô giáo mới');assert.match(nodes.get('#app').innerHTML,/bundle.teacher/);
+ await context.harness.init();assert.equal(context.harness.isDemo(),false);assert.equal(context.harness.getState().classes.length,0);assert.equal(context.harness.getState().settings.teacherName,'Cô giáo mới');assert.match(nodes.get('#app').innerHTML,/bundle\.teacher@edu\.vn/);
  assert.equal(await context.harness.commit(s=>s.classes.push({id:'own-class',name:'Teacher class',days:[2],start:'17:00',end:'18:00',rate:100000})),true);assert.equal((await(await context.fetch('/api/state')).json()).state.classes[0].name,'Teacher class');assert.equal(JSON.parse(db.prepare('SELECT data FROM app_state WHERE id=?').get('classroom').data).classes[0].name,'Lớp mới');
  const manifestRes=await request('/manifest.webmanifest');assert.equal(manifestRes.status,200);assert.match(manifestRes.headers.get('content-type'),/application\/manifest\+json/);
  const manifest=await manifestRes.json();assert.equal(manifest.short_name,'Hofuda');assert.equal(manifest.display,'standalone');assert.ok(manifest.icons.some(i=>i.sizes==='192x192')&&manifest.icons.some(i=>i.sizes==='512x512'));
@@ -56,8 +56,13 @@ test('the deployed bundle serves valid standalone JavaScript and an empty new bo
  for(const pub of ['/gioi-thieu','/huong-dan','/bao-mat']){const r=await noDb(pub);assert.equal(r.status,200,pub+' loads without DB');assert.match(r.headers.get('content-type'),/text\/html/);assert.match(r.headers.get('cache-control'),/public/);}
  assert.equal((await noDb('/robots.txt')).status,200);assert.equal((await noDb('/sitemap.xml')).status,200);assert.equal((await noDb('/site.css')).status,200);
  const ogRes=await noDb('/og-image.png');assert.equal(ogRes.status,200);assert.equal(ogRes.headers.get('content-type'),'image/png');assert.deepEqual([...new Uint8Array(await ogRes.arrayBuffer()).slice(0,4)],[0x89,0x50,0x4e,0x47]);
- // Authenticated root still loads the private classroom app; unknown routes show friendly 404.
- const authedHome=await request('/',{headers:{cookie}});assert.equal(authedHome.status,200);assert.match(await authedHome.text(),/id="app"/);
+ // Authenticated root still loads the private classroom app with versioned static assets; unknown routes show friendly 404.
+ const authedHome=await request('/',{headers:{cookie}});assert.equal(authedHome.status,200);assert.equal(authedHome.headers.get('cache-control'),'no-store');const authedHtml=await authedHome.text();assert.match(authedHtml,/id="app"/);
+ const cssMatch=authedHtml.match(/href="(\/style\.css\?v=[0-9a-f]{8})"/),jsMatch=authedHtml.match(/src="(\/app\.js\?v=[0-9a-f]{8})"/);
+ assert.ok(cssMatch&&jsMatch,'index.html includes content-hashed style.css and app.js');
+ const vCss=await request(cssMatch[1],{headers:{cookie}}),vJs=await request(jsMatch[1],{headers:{cookie}});
+ assert.equal(vCss.status,200);assert.match(vCss.headers.get('cache-control'),/immutable/);
+ assert.equal(vJs.status,200);assert.match(vJs.headers.get('cache-control'),/immutable/);
  const anon404=await request('/duong-dan-khong-ton-tai');assert.equal(anon404.status,404);assert.match(await anon404.text(),/Không tìm thấy trang/);
  const authed404=await request('/duong-dan-khong-ton-tai',{headers:{cookie}});assert.equal(authed404.status,404);assert.match(await authed404.text(),/Không tìm thấy trang/);
 });

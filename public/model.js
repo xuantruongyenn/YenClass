@@ -494,6 +494,7 @@ export function validateState(state) {
     for (const item of state[key]) { if (!item || typeof item.id !== 'string' || !item.id || item.id.length > 150 || ids.has(item.id)) fail(`Mã trong ${key} bị trùng hoặc không hợp lệ.`); ids.add(item.id); }
   }
   if (!state.settings || typeof state.settings !== 'object') fail('Thiếu thiết lập ứng dụng.');
+  if (state.settings.trackStudentHomework != null && typeof state.settings.trackStudentHomework !== 'boolean') fail('Thiết lập theo dõi bài tập không hợp lệ.');
   for(const item of [...state.classes,...state.students,...(Array.isArray(state.supplementaryPlans)?state.supplementaryPlans:[])]){
     if(item.archivedAt!=null&&(typeof item.archivedAt!=='string'||Number.isNaN(Date.parse(item.archivedAt))||!isDate(item.archivedOn)||item.active!==false))fail('Thông tin lưu trữ không hợp lệ.');
     if(item.archiveMeta!=null&&(!item.archiveMeta||typeof item.archiveMeta!=='object'||(item.archiveMeta.active!=null&&typeof item.archiveMeta.active!=='boolean')||(item.archiveMeta.endedAt!=null&&!isDate(item.archiveMeta.endedAt))))fail('Thông tin khôi phục không hợp lệ.');

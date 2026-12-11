@@ -186,13 +186,13 @@ test('Push API endpoints handle subscribe, settings, test push, 410 cleanup, uns
       ...(data !== undefined ? { body: JSON.stringify(data) } : {}),
     }), env);
 
-  const login = async (username, proof) => {
-    const res = await send('/api/auth/login', 'POST', { username, proof });
+  const login = async (email, proof) => {
+    const res = await send('/api/auth/login', 'POST', { email, proof });
     assert.equal(res.status, 200);
     return res.headers.get('set-cookie').split(';')[0];
   };
 
-  const ownerCookie = await login('truong', ownerProof);
+  const ownerCookie = await login('owner@example.test', ownerProof);
   const demoCookie = await login('demo', demoProof);
   const sub1 = await makeSubscriber();
 

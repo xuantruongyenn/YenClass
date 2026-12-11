@@ -1,4 +1,5 @@
 import {readFile,readdir,mkdir,rm,writeFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
@@ -13,6 +14,24 @@ publicAssets['/app.js'].body=publicAssets['/app.js'].body.replaceAll('/signin-wi
 publicAssets['/app.js'].body=publicAssets['/app.js'].body.replace('else{state=demoState();demo=true;}','else{state=emptyState();demo=false;}');
 publicAssets['/app.js'].body=publicAssets['/app.js'].body.replace('${demo?`<div class="banner">','${!demo&&!demoAccount&&!state.classes.length&&!state.students.length?`<div class="banner"><span><strong>Sổ lớp mới chưa có dữ liệu.</strong> Thêm lớp và học sinh để bắt đầu, hoặc nhập bản sao lưu nếu đã dùng app trước đây.</span><button class="btn secondary small" data-view="settings">Nhập dữ liệu</button></div>`:""}${demo?`<div class="banner">');
 if(publicAssets['/app.js'].body.includes('signin-with-chatgpt'))throw new Error('Standalone bundle still references ChatGPT sign-in');
+const assetHash=body=>createHash('sha256').update(body).digest('hex').slice(0,8);
+const modelHash=assetHash(publicAssets['/model.js'].body);
+const persistenceHash=assetHash(publicAssets['/persistence.js'].body);
+publicAssets['/app.js'].body=publicAssets['/app.js'].body
+  .replaceAll("'./persistence.js'",`'./persistence.js?v=${persistenceHash}'`)
+  .replaceAll("'/model.js'",`'/model.js?v=${modelHash}'`);
+const appHash=assetHash(publicAssets['/app.js'].body);
+const styleHash=assetHash(publicAssets['/style.css'].body);
+publicAssets['/index.html'].body=publicAssets['/index.html'].body
+  .replace('href="/style.css"',`href="/style.css?v=${styleHash}"`)
+  .replace('src="/app.js"',`src="/app.js?v=${appHash}"`);
+for(const name of ['/site.css','/site.js','/auth.css','/auth.js']){
+  if(!authAssets[name])continue;
+  const hash=assetHash(authAssets[name].body);
+  for(const [key,asset] of Object.entries(authAssets)){
+    if(key.endsWith('.html'))asset.body=asset.body.replaceAll(`"${name}"`,`"${name}?v=${hash}"`);
+  }
+}
 let model=publicAssets['/model.js'].body;if(/^import\s/m.test(model))throw new Error('Unexpected model dependency');
 model=model.replace(/^export\s+(?=(?:async\s+)?(?:function|const|let|class)\b)/gm,'');
 let seed=await readFile(path.join(root,'cloudflare/demo.js'),'utf8');

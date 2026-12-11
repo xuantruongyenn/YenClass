@@ -7,9 +7,11 @@ const money = v => new Intl.NumberFormat('vi-VN',{style:'currency',currency:'VND
 const dateText = (d, opts={day:'2-digit',month:'2-digit'}) => new Intl.DateTimeFormat('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',...opts}).format(new Date(d+'T12:00:00+07:00'));
 const today=todayVN();
 const persistence=createPersistenceClient((...args)=>fetch(...args));
-let state, persistedState=null, revision=0, changeSeq=0, savedSeq=0, flushPromise=null, authBusy=false, toastTimer=0, demo=false, demoAccount=false, accountUsername='', workspaceKey='', relational=false, writeBlockedUntil=0, writeNotice='', saving=false, failed=false, view=['overview','calendar','classes','students','tuition','settings'].includes(location.hash.slice(1))?location.hash.slice(1):'overview', month=monthOf(today), filter='', classFilter='', tuitionFilter='all', calendarMode='month', activeSession=null, lastFocus=null;
+let state, persistedState=null, revision=0, changeSeq=0, savedSeq=0, flushPromise=null, authBusy=false, toastTimer=0, demo=false, demoAccount=false, accountEmail='', workspaceKey='', relational=false, writeBlockedUntil=0, writeNotice='', saving=false, failed=false, view=['overview','calendar','classes','students','tuition','settings'].includes(location.hash.slice(1))?location.hash.slice(1):'overview', month=monthOf(today), filter='', classFilter='', tuitionFilter='all', calendarMode='month', activeSession=null, lastFocus=null;
 const trackHomework=()=>state?.settings?.trackStudentHomework===true;
-let tutoringDraftMemory={},classesArchived=false,studentsArchived=false,calendarSelectedDate=today,deferredInstallPrompt=null,panelOpen=false,closingFromPop=false;
+let tutoringDraftMemory={},classesArchived=false,studentsArchived=false,calendarSelectedDate=today,deferredInstallPrompt=null,panelOpen=false,closingFromPop=false,activeDaySheet=null;
+const isMobileSheet=()=>Boolean(typeof window!=='undefined'&&typeof window.matchMedia==='function'&&window.matchMedia('(max-width: 760px)').matches);
+function shiftDate(dateStr,delta){const d=new Date(dateStr+'T12:00:00+07:00');d.setDate(d.getDate()+delta);return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Ho_Chi_Minh',year:'numeric',month:'2-digit',day:'2-digit'}).format(d);}
 const isStandalone=()=>Boolean((typeof window!=='undefined'&&typeof window.matchMedia==='function'&&window.matchMedia('(display-mode: standalone)').matches)||(typeof navigator!=='undefined'&&navigator.standalone===true));
 const isIOS=()=>typeof navigator!=='undefined'&&/iPad|iPhone|iPod/.test(navigator.userAgent||'');
 const pushBrowserReady=()=>typeof window!=='undefined'&&typeof navigator!=='undefined'&&'serviceWorker'in navigator&&'PushManager'in window&&'Notification'in window;
@@ -108,19 +110,19 @@ async function disablePushReminder(){
   render();toast('Đã tắt thông báo nhắc trên thiết bị này.');
  }catch(error){pushState.busy=false;render();toast(error.message);}
 }
-let accountInfo={loaded:false,email:'',hasRecoveryKey:false,recoveryUpdatedAt:null},activeRecoveryKey='';
+let accountInfo={loaded:false,email:'',hasSecurityQuestions:false,recoveryUpdatedAt:null};
 async function loadAccountInfo(){
  if(demo||demoAccount)return;
  try{
   const res=await fetch('/api/auth/account',{cache:'no-store'});
   if(!res.ok)return;
   const data=await res.json();
-  accountInfo={loaded:true,email:data.email||'',hasRecoveryKey:Boolean(data.hasRecoveryKey),recoveryUpdatedAt:data.recoveryUpdatedAt||null};
+  accountInfo={loaded:true,email:data.email||'',hasSecurityQuestions:Boolean(data.hasSecurityQuestions),recoveryUpdatedAt:data.recoveryUpdatedAt||null};
   if(view==='settings')render();
  }catch{}
 }
-async function deriveAuthProof(password,username){
- const optRes=await fetch('/api/auth/options?username='+encodeURIComponent(username),{cache:'no-store'});
+async function deriveAuthProof(password,email){
+ const optRes=await fetch('/api/auth/options?email='+encodeURIComponent(email),{cache:'no-store'});
  const opt=await optRes.json();
  if(!optRes.ok||opt.iterations!==600000||!/^[a-f0-9]{32}$/.test(opt.salt))throw new Error('Không xác thực được thông tin tài khoản.');
  const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveBits']);
@@ -128,30 +130,11 @@ async function deriveAuthProof(password,username){
  const bits=new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:bytes,iterations:opt.iterations},key,256));
  return Array.from(bits,x=>x.toString(16).padStart(2,'0')).join('');
 }
-function showRecoveryKeyPanel(key,username,reason='register'){
- activeRecoveryKey=key;
- const intro=reason==='recover'
-  ?'Mật khẩu mới đã được lưu và mã khôi phục cũ đã hết hiệu lực. Hãy lưu lại <strong>mã khôi phục mới</strong> này cho lần sau.'
-  :reason==='regen'
-  ?'Mã khôi phục cũ (nếu có) đã bị hủy. Đây là lần duy nhất Hofuda hiển thị mã mới này.'
-  :'Chào mừng bạn đến với Hofuda! Hãy lưu <strong>Mã khôi phục 1 lần</strong> này vào nơi an toàn để tự đặt lại mật khẩu nếu lỡ quên.';
- openPanel('Lưu mã khôi phục mật khẩu','Chỉ hiển thị một lần duy nhất · Giữ kín mã này',`<div class="notice">${intro}</div><div class="recovery-key-box" id="recovery-key-value">${esc(key)}</div><div class="quick-actions">${btn(icon('copy')+' Sao chép mã','copy-recovery-key','tinted')}${btn(icon('download')+' Tải file .txt lưu giữ','download-recovery-key','secondary')}</div><p class="muted small-text">Nếu quên mật khẩu, vào mục <strong>Quên mật khẩu?</strong> tại trang đăng nhập, nhập tên tài khoản <strong>${esc(username||accountUsername)}</strong> và mã trên để đặt mật khẩu mới.</p><div class="quick-actions">${btn(icon('check')+' Tôi đã lưu mã an toàn','close','primary')}</div>`);
-}
-function checkPendingRecoveryKey(){
- if(typeof sessionStorage==='undefined')return;
- try{
-  const raw=sessionStorage.getItem('hofuda_recovery_key');
-  if(!raw)return;
-  sessionStorage.removeItem('hofuda_recovery_key');
-  const data=JSON.parse(raw);
-  if(data?.key)showRecoveryKeyPanel(data.key,data.username||accountUsername,data.reason||'register');
- }catch{}
-}
-function recoveryRegenForm(){
- openPanel(accountInfo.hasRecoveryKey?'Đổi mã khôi phục mật khẩu':'Tạo mã khôi phục mật khẩu','Xác nhận mật khẩu hiện tại để cấp mã khôi phục mới.',`<form id="recovery-regen-form"><p class="notice">Sau khi tạo, mọi mã khôi phục trước đó sẽ không còn hiệu lực. Mã mới chỉ hiển thị 1 lần để bạn sao chép hoặc tải file lưu giữ.</p>${field('Mật khẩu hiện tại','currentPassword','','password','required autocomplete="current-password" maxlength="200"')}<button class="btn primary" type="submit">${icon('shield')} Xác nhận &amp; tạo mã mới</button></form>`);
+function securityQuestionsForm(){
+ openPanel(accountInfo.hasSecurityQuestions?'Đổi 3 câu hỏi bí mật':'Thiết lập 3 câu hỏi bí mật','Dùng để tự đặt lại mật khẩu nếu lỡ quên.',`<form id="security-questions-form"><p class="notice">Xác nhận mật khẩu hiện tại rồi trả lời 3 câu hỏi dưới đây. Nhập <strong>tiếng Việt có dấu</strong>, không phân biệt chữ hoa/thường.</p><input type="text" name="username" value="${esc(accountEmail)}" autocomplete="username" readonly tabindex="-1" aria-hidden="true" class="autofill-user">${field('Mật khẩu hiện tại','currentPassword','','password','required autocomplete="current-password" maxlength="200"')}${field('1. Tên học sinh mà bạn yêu quý nhất','sq1','','text','required autocomplete="off" data-lpignore="true" data-1p-ignore="true" maxlength="100" placeholder="Nhập câu trả lời…"')}${field('2. Tên ngôi trường mà bạn yêu quý nhất','sq2','','text','required autocomplete="off" data-lpignore="true" data-1p-ignore="true" maxlength="100" placeholder="Nhập câu trả lời…"')}${field('3. Tên người thầy/cô mà bạn yêu quý nhất','sq3','','text','required autocomplete="off" data-lpignore="true" data-1p-ignore="true" maxlength="100" placeholder="Nhập câu trả lời…"')}<button class="btn primary" type="submit">${icon('shield')} Lưu 3 câu hỏi bí mật</button></form>`);
 }
 function emailEditForm(){
- openPanel('Cập nhật email tài khoản','Dùng để đăng nhập thay cho tên đăng nhập.',`<form id="email-edit-form">${field('Địa chỉ email','email',accountInfo.email||'','email','maxlength="120" placeholder="Ví dụ: comai@gmail.com"')}${field('Mật khẩu hiện tại','currentPassword','','password','required autocomplete="current-password" maxlength="200"')}<p class="muted small-text">Để trống ô email nếu muốn gỡ email khỏi tài khoản giáo viên.</p><button class="btn primary" type="submit">${icon('check')} Lưu email</button></form>`);
+ openPanel('Đổi email đăng nhập','Email dùng để đăng nhập và khôi phục mật khẩu.',`<form id="email-edit-form"><input type="text" name="username" value="${esc(accountEmail)}" autocomplete="username" readonly tabindex="-1" aria-hidden="true" class="autofill-user">${field('Mật khẩu hiện tại','currentPassword','','password','required autocomplete="current-password" maxlength="200"')}${field('Địa chỉ email mới','email',accountInfo.email||accountEmail||'','email','required autocomplete="off" data-lpignore="true" data-1p-ignore="true" maxlength="120" placeholder="Ví dụ: comai@gmail.com"')}<button class="btn primary" type="submit">${icon('check')} Lưu email mới</button></form>`);
 }
 const icons={home:'<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18"/>',book:'<path d="M12 6c-3-2-7-2-10-1v15c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1Zm0 0v15"/>',users:'<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-3.87M16 3a4 4 0 0 1 0 8"/><circle cx="9" cy="7" r="4"/>',wallet:'<path d="M20 8V5a2 2 0 0 0-2-2H5a3 3 0 0 0 0 6h15v11H5a3 3 0 0 1-3-3V6m18 7h-5v4h5"/>',check:'<path d="m5 12 4 4L19 6"/>',arrow:'<path d="M5 12h14m-6-6 6 6-6 6"/>',plus:'<path d="M12 5v14M5 12h14"/>',search:'<circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',settings:'<path d="m9 3-1 3-3 1v4l-2 1 2 2v4l3 1 1 2h6l1-2 3-1v-4l2-2-2-1V7l-3-1-1-3Z"/><circle cx="12" cy="12" r="3"/>',left:'<path d="m14 6-6 6 6 6"/>',right:'<path d="m10 6 6 6-6 6"/>',download:'<path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>',upload:'<path d="M12 15V3m-5 5 5-5 5 5M4 16v5h16v-5"/>',copy:'<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',close:'<path d="m6 6 12 12M6 18 18 6"/>',bell:'<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>',shield:'<path d="M12 3 4 7v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V7Z"/><path d="m9 12 2 2 4-4"/>',menu:'<path d="M4 6h16M4 12h16M4 18h16"/>',more:'<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'};
 const icon=(name,cls='')=>`<svg class="${cls}" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]||icons.book}</svg>`;
@@ -218,7 +201,7 @@ function closeSidebar(){const sb=$('.sidebar'),bd=$('.sidebar-backdrop');if(sb)s
 function render(){
  const names={overview:'Tổng quan',calendar:'Lịch dạy',classes:'Lớp học',students:'Học sinh',tuition:'Học phí & khoản thu',settings:'Cài đặt & hướng dẫn'};
  const shortNames={overview:'Tổng quan',calendar:'Lịch dạy',classes:'Lớp học',students:'Học sinh',tuition:'Học phí'};
- $('#app').innerHTML=`<div class="app-shell"><div class="sidebar-backdrop" data-action="menu-close" aria-hidden="true"></div><aside class="sidebar"><div class="sidebar-head"><a class="brand" href="#overview"><span class="brand-mark">${icon('book')}</span><span>Hofuda</span></a><button class="icon-btn sidebar-close" data-action="menu-close" aria-label="Đóng menu">${icon('close')}</button></div><nav>${Object.keys(names).map((v,i)=>`<button class="nav-item ${view===v?'active':''}" data-view="${v}">${icon(['home','calendar','book','users','wallet','settings'][i],'nav-icon')}<span>${names[v]}</span></button>`).join('')}</nav><div class="sidebar-bottom">${demoAccount?`<div class="sidebar-demo"><div><strong>Chế độ dùng thử</strong><small>Phiên riêng trong 2 giờ</small></div>${btn('Khôi phục mẫu','demo-reset','sidebar-demo-btn small')}</div>`:''}${deferredInstallPrompt&&!isStandalone()?btn(icon('download')+' Cài ứng dụng Hofuda','pwa-install','sidebar-install small'):''}<div class="workspace-user"><span class="user-avatar">${esc(accountUsername?initial(accountUsername):'HF')}</span><div><strong>${esc(accountUsername||'Sổ lớp cá nhân')}</strong>${demoAccount?'<small>Phiên demo 2 giờ</small>':''}</div></div></div></aside><main class="main"><header class="topbar"><div class="breadcrumb"><button class="icon-btn mobile-nav-toggle" data-action="menu" aria-label="Mở menu">${icon('menu')}</button><span>Không gian giảng dạy</span><span class="breadcrumb-sep">/</span><strong>${names[view]}</strong></div><div class="actions"><span class="sync-status"></span><span class="user-avatar small">HF</span></div></header><div class="page-content" data-page="${view}">${writeBlockedUntil*1000>Date.now()?`<div class="banner"><span><strong>Tạm thời chỉ xem và sao lưu.</strong> ${esc(writeNotice)}</span>${btn(icon('download')+" Tải bản sao lưu","backup","secondary small")}</div>`:""}${demo?`<div class="banner"><span><strong>Bạn đang xem dữ liệu minh họa.</strong> Thử các thao tác trước khi nhập lớp của nhà mình.</span>${btn('Bắt đầu sử dụng '+icon('right'),'start-real','primary small')}</div>`:''}${({overview:overview,calendar:calendar,classes:classesPage,students:studentsPage,tuition:tuitionPage,settings:settingsPage}[view])()}</div></main><nav class="bottom-nav" aria-label="Điều hướng nhanh">${Object.keys(shortNames).map((v,i)=>`<button class="bottom-nav-item ${view===v?'active':''}" data-view="${v}">${icon(['home','calendar','book','users','wallet'][i],'nav-icon')}<span>${shortNames[v]}</span></button>`).join('')}</nav></div>`;
+ $('#app').innerHTML=`<div class="app-shell"><div class="sidebar-backdrop" data-action="menu-close" aria-hidden="true"></div><aside class="sidebar"><div class="sidebar-head"><a class="brand" href="#overview"><span class="brand-mark">${icon('book')}</span><span>Hofuda</span></a><button class="icon-btn sidebar-close" data-action="menu-close" aria-label="Đóng menu">${icon('close')}</button></div><nav>${Object.keys(names).map((v,i)=>`<button class="nav-item ${view===v?'active':''}" data-view="${v}">${icon(['home','calendar','book','users','wallet','settings'][i],'nav-icon')}<span>${names[v]}</span></button>`).join('')}</nav><div class="sidebar-bottom">${demoAccount?`<div class="sidebar-demo"><div><strong>Chế độ dùng thử</strong><small>Phiên riêng trong 2 giờ</small></div>${btn('Khôi phục mẫu','demo-reset','sidebar-demo-btn small')}</div>`:''}${deferredInstallPrompt&&!isStandalone()?btn(icon('download')+' Cài ứng dụng Hofuda','pwa-install','sidebar-install small'):''}<div class="workspace-user"><span class="user-avatar">${esc(accountEmail?initial(accountEmail):'HF')}</span><div><strong>${esc(accountEmail||'Sổ lớp cá nhân')}</strong>${demoAccount?'<small>Phiên demo 2 giờ</small>':''}</div></div></div></aside><main class="main"><header class="topbar"><div class="breadcrumb"><button class="icon-btn mobile-nav-toggle" data-action="menu" aria-label="Mở menu">${icon('menu')}</button><span>Không gian giảng dạy</span><span class="breadcrumb-sep">/</span><strong>${names[view]}</strong></div><div class="actions"><span class="sync-status"></span><span class="user-avatar small">HF</span></div></header><div class="page-content" data-page="${view}">${writeBlockedUntil*1000>Date.now()?`<div class="banner"><span><strong>Tạm thời chỉ xem và sao lưu.</strong> ${esc(writeNotice)}</span>${btn(icon('download')+" Tải bản sao lưu","backup","secondary small")}</div>`:""}${demo?`<div class="banner"><span><strong>Bạn đang xem dữ liệu minh họa.</strong> Thử các thao tác trước khi nhập lớp của nhà mình.</span>${btn('Bắt đầu sử dụng '+icon('right'),'start-real','primary small')}</div>`:''}${({overview:overview,calendar:calendar,classes:classesPage,students:studentsPage,tuition:tuitionPage,settings:settingsPage}[view])()}</div></main><nav class="bottom-nav" aria-label="Điều hướng nhanh">${Object.keys(shortNames).map((v,i)=>`<button class="bottom-nav-item ${view===v?'active':''}" data-view="${v}">${icon(['home','calendar','book','users','wallet'][i],'nav-icon')}<span>${shortNames[v]}</span></button>`).join('')}</nav></div>`;
  updateSync();
 }
 function unpaidCount(){return state.invoices.filter(i=>i.month===month&&invoiceBalance(i)>0).length;}
@@ -262,7 +245,7 @@ function tuitionPage(){
 
 function settingsPage(){
  const iosNeedsInstall=isIOS()&&!isStandalone();
- const accountCard=!demo&&!demoAccount?`<hr><h3>${icon('shield')} Tài khoản &amp; khôi phục mật khẩu</h3><p class="muted">Lưu mã khôi phục cá nhân để tự đặt lại mật khẩu nếu lỡ quên mà không cần liên hệ hỗ trợ.</p><div class="account-meta"><div><span>Tên đăng nhập</span><strong>${esc(accountUsername||'—')}</strong></div><div><span>Email</span><strong>${esc(accountInfo.email||'Chưa cập nhật')}</strong></div><div><span>Mã khôi phục</span>${accountInfo.loaded?(accountInfo.hasRecoveryKey?tag('Đã kích hoạt','green'):tag('Chưa tạo — nên tạo ngay','orange')):tag('Đang kiểm tra…','gray')}</div></div><div class="quick-actions">${btn(icon('shield')+(accountInfo.hasRecoveryKey?' Đổi mã khôi phục mới':' Tạo mã khôi phục ngay'),'recovery-regen-open',accountInfo.hasRecoveryKey?'tinted small':'primary small')}${btn('Cập nhật email','email-edit-open','secondary small')}<a class="btn ghost small" href="/login?password=1">Đổi mật khẩu</a></div>`:'';
+ const accountCard=!demo&&!demoAccount?`<hr><h3>${icon('shield')} Tài khoản &amp; khôi phục mật khẩu</h3><p class="muted">Thiết lập 3 câu hỏi bí mật để tự đặt lại mật khẩu nếu lỡ quên mà không cần liên hệ hỗ trợ.</p><div class="account-meta"><div><span>Email</span><strong>${esc(accountInfo.email||accountEmail||'—')}</strong></div><div><span>Câu hỏi bí mật</span>${accountInfo.loaded?(accountInfo.hasSecurityQuestions?tag('Đã thiết lập','green'):tag('Chưa thiết lập — nên thiết lập ngay','orange')):tag('Đang kiểm tra…','gray')}</div></div><div class="quick-actions">${btn(icon('shield')+(accountInfo.hasSecurityQuestions?' Đổi câu hỏi bí mật':' Thiết lập 3 câu hỏi bí mật'),'security-questions-open',accountInfo.hasSecurityQuestions?'tinted small':'primary small')}${btn('Đổi email','email-edit-open','secondary small')}<a class="btn ghost small" href="/login?password=1">Đổi mật khẩu</a></div>`:'';
  const reminderCard=`<hr><h3>${icon('bell')} Thông báo nhắc lịch dạy, ghi chép &amp; học phí</h3><p class="muted">Tự động gửi thông báo về điện thoại hoặc máy tính để bạn không quên giờ lên lớp, điểm danh cuối ngày hay nhắc thu học phí.</p><div class="reminder-group"><label class="check-label"><input type="checkbox" id="remind-class" ${pushState.classReminder?'checked':''}> <strong>Nhắc lịch dạy trước giờ lên lớp</strong></label>${pushState.classReminder?`<div class="form-grid"><label class="field"><span>Nhắc trước khi bắt đầu</span><select id="remind-class-lead">${CLASS_LEADS.map(([v,lbl])=>`<option value="${v}" ${pushState.classLeadMinutes===v?'selected':''}>${lbl}</option>`).join('')}</select></label></div>`:''}</div><div class="reminder-group"><label class="check-label"><input type="checkbox" id="remind-daily" ${pushState.dailyReminder?'checked':''}> <strong>Nhắc ghi chép &amp; điểm danh cuối ngày</strong></label>${pushState.dailyReminder?`<div class="form-grid"><label class="field"><span>Giờ nhắc (giờ Việt Nam)</span><select id="remind-time">${REMIND_TIMES.map(t=>`<option value="${t}" ${pushState.remindTime===t?'selected':''}>${t}</option>`).join('')}</select></label></div><label class="check-label sub-check"><input type="checkbox" id="remind-pending" ${pushState.onlyWhenPending?'checked':''}> Chỉ nhắc những ngày có buổi dạy chưa hoàn tất điểm danh</label>`:''}</div><div class="reminder-group"><label class="check-label"><input type="checkbox" id="remind-tuition" ${pushState.tuitionReminder?'checked':''}> <strong>Nhắc lập phiếu &amp; thu học phí hàng tháng</strong></label>${pushState.tuitionReminder?`<div class="form-grid"><label class="field"><span>Ngày nhắc (gửi lúc 09:00 sáng)</span><select id="remind-tuition-day">${TUITION_DAYS.map(([v,lbl])=>`<option value="${v}" ${pushState.tuitionDay===v?'selected':''}>${lbl}</option>`).join('')}</select></label></div><p class="muted small-text">Chỉ gửi khi còn học sinh chưa lập phiếu hoặc chưa đóng đủ học phí.</p>`:''}</div>${iosNeedsInstall?'<p class="notice"><strong>iPhone / iPad:</strong> Hãy bấm <em>Chia sẻ → Thêm vào MH chính</em>, rồi mở Hofuda từ màn hình chính để bật thông báo Push trực tiếp.</p>':''}${demoAccount?'<p class="muted">Chế độ dùng thử không lưu lịch Push tự động. Hãy tạo tài khoản miễn phí để dùng, hoặc tải lịch nhắc <code>.ics</code> bên dưới.</p>':pushState.deviceSubscribed?`<p>${tag('Đã bật thông báo trên thiết bị này','green')}</p><div class="quick-actions">${btn(icon('check')+' Lưu cài đặt nhắc','push-save','primary small',pushState.busy?'disabled':'')}${btn(icon('bell')+' Gửi thử thông báo','push-test','tinted small',pushState.busy?'disabled':'')}${btn('Tắt thông báo','push-disable','danger small',pushState.busy?'disabled':'')}</div>`:`<div class="quick-actions">${btn(icon('bell')+' Bật thông báo nhắc tự động','push-enable','primary',(pushState.busy||!pushState.supported&&pushState.loaded)?'disabled':'')}</div>`}<div class="quick-actions">${btn(icon('plus')+' Thêm nhắc '+pushState.remindTime+' vào Lịch điện thoại (.ics)','reminder-ics','secondary small')}</div>`;
  return head('Cài đặt & hướng dẫn')+`<div class="grid-main"><section class="card"><div class="card-head"><h2 class="card-title">Bắt đầu trong 4 bước</h2></div><div class="guide-list"><div><b>01</b><span><strong>Thêm lớp và lịch học</strong><p>Đặt thứ học, giờ học và học phí mỗi buổi. Mở Lịch dạy → Tạo lịch tháng cho tháng muốn quản lý.</p></span></div><div><b>02</b><span><strong>Thêm học sinh</strong><p>Chọn lớp, ngày bắt đầu và đơn giá riêng nếu cần. Có thể lưu số điện thoại phụ huynh.</p></span></div><div><b>03</b><span><strong>Điểm danh sau mỗi buổi</strong><p>Mở buổi học, đánh dấu có mặt hoặc nghỉ; ghi nội dung và bài tập. Có thể bật thêm theo dõi nộp bài từng học sinh ở mục Cài đặt.</p></span></div><div><b>04</b><span><strong>Lập học phí cuối tháng</strong><p>Kiểm tra điểm danh, lập phiếu, sao chép thông báo để gửi phụ huynh, rồi ghi nhận đã báo và từng lần thu tiền.</p></span></div></div><div class="padded"><div class="quick-actions"><a class="btn secondary small" href="/huong-dan">Hướng dẫn chi tiết &amp; FAQ</a><a class="btn ghost small" href="/bao-mat">Quyền riêng tư &amp; Điều khoản</a></div></div></section><section class="card"><div class="card-head"><h2 class="card-title">Cài đặt &amp; dữ liệu</h2></div><div class="padded">${demoAccount?`<div class="notice"><strong>Phiên dùng thử demo (2 giờ)</strong><p>Mọi thao tác chỉ lưu tạm trong phiên hiện tại. Bạn có thể làm mới lại bộ dữ liệu mẫu bất cứ lúc nào.</p><div class="quick-actions" style="margin-top:10px">${btn('Khôi phục mẫu','demo-reset','tinted small')}</div></div><hr>`:''}<h3>${icon('book')} Theo dõi bài tập từng học sinh</h3><label class="check-label"><input type="checkbox" id="toggle-track-homework" ${trackHomework()?'checked':''}> Bật theo dõi nộp bài &amp; gửi nhận xét cho từng học sinh</label><p class="muted small-text">Mặc định ẩn để giao diện buổi học và Tổng quan gọn hơn. Bật khi bạn muốn tích trạng thái nộp bài, gửi nhận xét từng học sinh và hiện nhắc bài tập trên Tổng quan.</p><hr><h3>${icon('download')} Sao lưu &amp; khôi phục dữ liệu</h3><p class="muted">Tải bản sao JSON để lưu riêng hoặc chuyển lại vào sổ lớp. Nhập dữ liệu sẽ thay thế dữ liệu hiện tại sau khi xác nhận.</p><div class="quick-actions">${btn(icon('download')+' Tải bản sao lưu','backup','primary')}${btn(icon('upload')+' Nhập bản sao lưu','import','secondary')}</div><input id="import-file" type="file" accept="application/json,.json" hidden>${accountCard}${reminderCard}<hr><h3>Cài ứng dụng Hofuda (Web App)</h3>${isStandalone()?`<p>${tag('Đang mở dạng ứng dụng','green')}</p><p class="muted">Hofuda đang chạy toàn màn hình trên thiết bị của bạn và tự đồng bộ dữ liệu khi có mạng.</p>`:deferredInstallPrompt?`<p class="muted">Cài Hofuda ra màn hình chính để mở nhanh toàn màn hình như ứng dụng thật.</p><div class="quick-actions">${btn(icon('download')+' Cài đặt Hofuda','pwa-install','primary')}</div>`:`<p class="muted">Bạn có thể thêm Hofuda ra màn hình chính để dùng toàn màn hình như app cài sẵn:</p><ul class="pwa-guide"><li><strong>iPhone / iPad (Safari):</strong> Bấm nút <em>Chia sẻ</em> → chọn <em>Thêm vào MH chính</em>.</li><li><strong>Android (Chrome):</strong> Bấm nút menu <em>⋮</em> → chọn <em>Cài đặt ứng dụng</em>.</li><li><strong>Máy tính (Chrome / Edge):</strong> Bấm biểu tượng cài đặt ở cuối thanh địa chỉ.</li></ul>`}<hr><h3>Quy tắc học phí</h3><p class="muted">Đơn giá được lưu theo buổi khi điểm danh có mặt. Thay đơn giá học sinh chỉ áp dụng cho các lần điểm danh sau.</p><hr><h3>Thông báo phụ huynh</h3><p class="muted">App soạn nội dung để sao chép. Bạn tự gửi qua Zalo, SMS hoặc kênh đang dùng, sau đó đánh dấu đã thông báo.</p></div></section></div>`;
 }
@@ -271,7 +254,7 @@ function openPanel(title,subtitle,body,footer='',wide=false,opts={}){
  if(!wasOpen&&typeof history!=='undefined'&&typeof history.pushState==='function'){try{history.pushState({hofudaPanel:true},'');}catch{}}
  panelOpen=true;
  if(!wasOpen)lastFocus=document.activeElement;
- activeSession=null;
+ activeSession=null;activeDaySheet=null;
  const overlay=$('#overlay');
  const existing=wasOpen&&overlay?.firstElementChild;
  if(existing&&existing.querySelector?.('.drawer-body')){
@@ -295,8 +278,76 @@ function openPanel(title,subtitle,body,footer='',wide=false,opts={}){
 function closePanel(fromPop=false){
  if(authBusy)return;
  const wasOpen=panelOpen;panelOpen=false;
- $('#overlay').innerHTML='';document.body.classList.remove('dialog-open');activeSession=null;lastFocus?.focus();
+ $('#overlay').innerHTML='';document.body.classList.remove('dialog-open');activeSession=null;activeDaySheet=null;lastFocus?.focus();
  if(wasOpen&&!fromPop&&typeof history!=='undefined'&&history.state?.hofudaPanel){closingFromPop=true;try{history.back();}catch{closingFromPop=false;}}
+}
+function daySheetFilterLabel(){
+ if(!classFilter)return '';
+ if(classFilter.startsWith('plan:'))return (state.supplementaryPlans||[]).find(p=>p.id===classFilter.slice(5))?.title||'';
+ return cls(classFilter)?.name||'';
+}
+function daySheetMarkup(dateStr){
+ const sessions=state.sessions.filter(s=>sessionInFilter(s)&&s.date===dateStr).sort((a,b)=>a.start.localeCompare(b.start));
+ const filterLabel=daySheetFilterLabel();
+ return `<div class="sheet-drag-zone" aria-hidden="true"><span class="sheet-handle"></span></div><div class="sheet-head"><div class="sheet-nav"><button class="icon-btn sheet-nav-btn" data-action="day-sheet-shift" data-value="-1" aria-label="Ngày trước">${icon('left')}</button><div class="sheet-title-wrap"><h2>${dateText(dateStr,{weekday:'long',day:'2-digit',month:'2-digit'})}</h2><div class="sheet-sub">${tag(sessions.length+' buổi',sessions.length?'teal':'gray')}${dateStr===today?tag('Hôm nay','green'):''}${filterLabel?`<span class="sheet-filter-note">${esc(filterLabel)}</span>`:''}</div></div><button class="icon-btn sheet-nav-btn" data-action="day-sheet-shift" data-value="1" aria-label="Ngày sau">${icon('right')}</button></div><button class="icon-btn sheet-close-btn" data-action="close" aria-label="Đóng">${icon('close')}</button></div><div class="sheet-body"><div class="session-list">${sessions.length?sessions.map(sessionCard).join(''):empty('Ngày này chưa có buổi học','Chạm nút bên dưới để thêm buổi học cho ngày này, hoặc chuyển sang ngày khác.')}</div></div><div class="sheet-footer">${btn(icon('plus')+' Thêm buổi học ngày này','session-new','tinted',`data-date="${dateStr}"`)}</div>`;
+}
+function bindDaySheetSwipe(sheet){
+ if(!sheet||typeof sheet.addEventListener!=='function')return;
+ let startY=0,startX=0,deltaY=0,dragging=false,canDrag=false,startTime=0;
+ const reset=()=>{sheet.style.transition='';sheet.style.transform='';};
+ sheet.addEventListener('touchstart',e=>{
+  if(e.touches.length!==1)return;
+  const body=sheet.querySelector('.sheet-body');
+  const inHandle=Boolean(e.target.closest?.('.sheet-drag-zone, .sheet-head'));
+  canDrag=inHandle||!body||body.scrollTop<=0;
+  if(!canDrag)return;
+  startY=e.touches[0].clientY;startX=e.touches[0].clientX;deltaY=0;dragging=false;startTime=Date.now();
+ },{passive:true});
+ sheet.addEventListener('touchmove',e=>{
+  if(!canDrag||e.touches.length!==1)return;
+  const dy=e.touches[0].clientY-startY,dx=e.touches[0].clientX-startX;
+  if(!dragging){
+   if(dy<=8||Math.abs(dx)>Math.abs(dy)){if(dy<0||Math.abs(dx)>10)canDrag=false;return;}
+   dragging=true;sheet.style.transition='none';
+  }
+  deltaY=Math.max(0,dy);
+  sheet.style.transform=`translateY(${deltaY}px)`;
+ },{passive:true});
+ const finish=()=>{
+  if(!dragging){canDrag=false;return;}
+  dragging=false;canDrag=false;
+  const velocity=deltaY/Math.max(1,Date.now()-startTime);
+  if(deltaY>75||velocity>0.55){
+   sheet.style.transition='transform .16s ease-out';sheet.style.transform='translateY(100%)';
+   setTimeout(()=>{if(activeDaySheet)closePanel();},150);
+  }else{
+   sheet.style.transition='transform .2s cubic-bezier(.22, 1, .36, 1)';sheet.style.transform='translateY(0)';
+   setTimeout(reset,210);
+  }
+ };
+ sheet.addEventListener('touchend',finish,{passive:true});
+ sheet.addEventListener('touchcancel',()=>{dragging=false;canDrag=false;reset();},{passive:true});
+}
+function openDaySheet(dateStr){
+ const wasOpen=panelOpen,prevDaySheet=activeDaySheet;
+ if(!wasOpen&&typeof history!=='undefined'&&typeof history.pushState==='function'){try{history.pushState({hofudaPanel:true},'');}catch{}}
+ panelOpen=true;
+ if(!wasOpen)lastFocus=document.activeElement;
+ activeSession=null;activeDaySheet=dateStr;
+ const overlay=$('#overlay'),label='Lịch dạy '+dateText(dateStr,{weekday:'long',day:'2-digit',month:'2-digit'});
+ const existing=wasOpen&&prevDaySheet&&overlay?.firstElementChild&&overlay.querySelector?.('.day-sheet');
+ if(existing){
+  existing.dataset.date=dateStr;
+  existing.setAttribute?.('aria-label',label);
+  existing.innerHTML=daySheetMarkup(dateStr);
+  const bodyEl=existing.querySelector?.('.sheet-body');if(bodyEl)bodyEl.scrollTop=0;
+  return;
+ }
+ overlay.innerHTML=`<div class="sheet-backdrop"><div class="sheet-scrim" data-action="close" aria-hidden="true"></div><section class="day-sheet" role="dialog" aria-modal="true" aria-label="${esc(label)}" tabindex="-1" data-date="${dateStr}">${daySheetMarkup(dateStr)}</section></div>`;
+ document.body.classList.add('dialog-open');
+ const sheet=$('.day-sheet');
+ bindDaySheetSwipe(sheet);
+ sheet?.focus();
 }
 const field=(label,name,value='',type='text',attrs='')=>`<label class="field"><span>${label}</span><input type="${type}" name="${name}" value="${esc(value)}" ${attrs}></label>`;
 function classForm(id){
@@ -368,7 +419,7 @@ function chargeForm(studentId=''){
  openPanel('Thêm khoản thu trong tháng',monthsTitle()+' · Thu cho đúng những học sinh được chọn.',`<form id="charge-form">${field('Tên khoản thu','label','Tiền học liệu','text','required maxlength="300" placeholder="Học liệu, sách, phiếu bài tập…"')}<div class="form-grid">${field('Số tiền mỗi học sinh (đ)','amount','','number','required min="1" max="100000000" step="1"')}${field('Ngày ghi khoản thu','date',month===monthOf(today)?today:month+'-01','date','required')}</div><div class="picker-heading"><strong>Chọn học sinh cần thu</strong><span class="rate-hint">Cùng số tiền cho mỗi học sinh được tích chọn.</span></div>${studentPicker(students,{selected:studentId?[studentId]:[]})}<p class="notice">Khoản này được ghi riêng trên phiếu tháng, không tăng số buổi học. Phiếu đã có tiền đóng sẽ giữ lịch sử thu; cần gửi lại thông báo nếu tổng tiền thay đổi.</p><button class="btn primary" type="submit">Thêm khoản thu cho học sinh đã chọn</button></form>`,'',true);
 }
 
-function sessionNew(){if(!state.classes.some(c=>!c.archivedAt&&c.active!==false))return classForm();openPanel('Thêm buổi học','Bổ sung một buổi ngoài lịch định kỳ.',`<form id="session-new-form"><label class="field"><span>Lớp học</span><select name="classId">${state.classes.filter(c=>!c.archivedAt&&c.active!==false).map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></label>${field('Ngày học','date',today,'date','required')}<div class="form-grid">${field('Bắt đầu','start','17:30','time','required')}${field('Kết thúc','end','19:30','time','required')}</div>${field('Nội dung dự kiến','topic','','text','maxlength="500"')}<button class="btn primary" type="submit">Thêm buổi học</button></form>`);}
+function sessionNew(defaultDate){if(!state.classes.some(c=>!c.archivedAt&&c.active!==false))return classForm();const initialDate=/^\d{4}-\d{2}-\d{2}$/.test(defaultDate||'')?defaultDate:today;openPanel('Thêm buổi học','Bổ sung một buổi ngoài lịch định kỳ.',`<form id="session-new-form"><label class="field"><span>Lớp học</span><select name="classId">${state.classes.filter(c=>!c.archivedAt&&c.active!==false).map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></label>${field('Ngày học','date',initialDate,'date','required')}<div class="form-grid">${field('Bắt đầu','start','17:30','time','required')}${field('Kết thúc','end','19:30','time','required')}</div>${field('Nội dung dự kiến','topic','','text','maxlength="500"')}<button class="btn primary" type="submit">Thêm buổi học</button></form>`);}
 function openSession(id,opts={}){
  const s=session(id);if(!s)return;
  const sameSession=activeSession===id&&Boolean($('#overlay')?.firstElementChild);
@@ -418,7 +469,8 @@ document.addEventListener('click',async e=>{
  if(action==='menu-close')return closeSidebar();
  if(action==='month-prev'||action==='month-next')return moveMonth(action==='month-prev'?-1:1);
  if(action==='go-calendar')return go('calendar');
- if(action==='calendar-day'){if(/^\d{4}-\d{2}-\d{2}$/.test(value)&&value.startsWith(month)){calendarSelectedDate=value;render();}return;}
+ if(action==='calendar-day'){if(/^\d{4}-\d{2}-\d{2}$/.test(value)&&value.startsWith(month)){calendarSelectedDate=value;render();if(isMobileSheet())openDaySheet(value);}return;}
+ if(action==='day-sheet-shift'){const base=activeDaySheet||calendarSelectedDate||today,delta=Number(value)||0;if(!delta)return;const next=shiftDate(base,delta);calendarSelectedDate=next;month=monthOf(next);render();openDaySheet(next);return;}
  if(action==='calendar-month'||action==='calendar-list'){calendarMode=action.slice(9);return render();}
  if(action==='archive-tab'){if(el.dataset.kind==='classes')classesArchived=value==='archived';else studentsArchived=value==='archived';return render();}
  if(action==='entity-delete'){
@@ -444,7 +496,7 @@ document.addEventListener('click',async e=>{
  if(action==='supplementary-remove')return commit(s=>{removeSupplementaryStudent(s,sessionId,studentId);},'Đã bỏ học sinh khỏi ca phụ đạo.',()=>openSession(sessionId));
  if(action==='charge-new')return chargeForm(id);
  if(action==='charge-remove'){const i=state.invoices.find(x=>x.id===id),lineId=el.dataset.line;confirmAction=()=>commit(s=>{removeInvoiceCharge(s,id,lineId);},'Đã bỏ khoản thu. Cần gửi lại thông báo nếu tổng thay đổi.',()=>invoicePanel(i.studentId));return confirmPanel('Bỏ khoản thu này?','Khoản đã thu tiền chỉ có thể bỏ khi tổng còn lại không thấp hơn số đã nhận. Trạng thái thông báo sẽ được xóa để bạn báo lại.','confirm-custom');}
- if(action==='session-new')return sessionNew();
+ if(action==='session-new')return sessionNew(el.dataset.date);
  if(action==='session-open')return openSession(id);
  if(action==='session-reschedule')return rescheduleForm(id);
  if(action==='session-pending'){const s=state.sessions.filter(x=>x.date.startsWith(month)&&x.date<=today&&x.status!=='cancelled'&&(x.status!=='completed'||rosterForSession(state,x).some(st=>!x.attendance[st.id]||x.attendance[st.id].status==='pending'))).sort((a,b)=>(b.date+b.start).localeCompare(a.date+a.start))[0];return s?openSession(s.id):toast('Tất cả buổi học đến hôm nay đều đã hoàn tất điểm danh.');}
@@ -474,10 +526,8 @@ document.addEventListener('click',async e=>{
  if(action==='push-test')return testPushReminder();
  if(action==='push-disable')return disablePushReminder();
  if(action==='reminder-ics')return downloadReminderIcs(pushState.remindTime);
- if(action==='recovery-regen-open')return recoveryRegenForm();
+ if(action==='security-questions-open')return securityQuestionsForm();
  if(action==='email-edit-open')return emailEditForm();
- if(action==='copy-recovery-key'&&activeRecoveryKey){try{await navigator.clipboard.writeText(activeRecoveryKey);toast('Đã sao chép mã khôi phục.');}catch{toast('Hãy bôi đen và sao chép mã ở khung trên.');}return;}
- if(action==='download-recovery-key'&&activeRecoveryKey){const txt=`HOFUDA - MA KHOI PHUC MAT KHAU (GIU KIN)\r\nTai khoan: ${accountUsername}\r\nMa khoi phuc: ${activeRecoveryKey}\r\nTrang khoi phuc: https://hofuda.truongdx.id.vn/forgot\r\nNgay tao: ${today}\r\n\r\nLuu y: Ma chi dung 1 lan. Sau khi dat lai mat khau, Hofuda se cap ma moi.\r\n`;return download('hofuda-ma-khoi-phuc-'+(accountUsername||'taikhoan')+'.txt',txt,'text/plain;charset=utf-8');}
  if(action==='pwa-install'&&deferredInstallPrompt){const prompt=deferredInstallPrompt;deferredInstallPrompt=null;render();try{await prompt.prompt();const choice=await prompt.userChoice;if(choice?.outcome==='accepted')toast('Đang cài ứng dụng Hofuda lên thiết bị…');}catch{}return;}
  if(action==='import')return $('#import-file').click();
 });
@@ -522,22 +572,24 @@ document.addEventListener('submit',async e=>{e.preventDefault();if(authBusy)retu
  if(form.id==='makeup-form')return commit(s=>{addMakeup(s,form.dataset.source,form.dataset.student,val('target'));},'Đã xếp ca học bù.',()=>openSession(val('target')));
  if(form.id==='payment-form'){const i=state.invoices.find(x=>x.id===id),amount=Number(f.get('amount'));if(!Number.isSafeInteger(amount)||amount<=0||amount>invoiceBalance(i))return toast('Số tiền phải lớn hơn 0 và không vượt số còn thiếu.');return commit(s=>{s.invoices.find(x=>x.id===id).payments.push({id:uid(),amount,date:val('date'),note:val('note')});},'Đã ghi nhận khoản đóng học phí.',()=>invoicePanel(i.studentId));}
  if(form.id==='adjust-form'){const i=state.invoices.find(x=>x.id===id),amount=Number(f.get('amount'));if(!Number.isSafeInteger(amount)||amount===0)return toast('Nhập số tiền điều chỉnh khác 0.');if(i.total+amount<i.payments.reduce((n,p)=>n+p.amount,0))return toast('Tổng sau điều chỉnh không được nhỏ hơn số đã thu.');return commit(s=>{let x=s.invoices.find(z=>z.id===id);x.lines.push({sessionId:null,date:null,label:val('label').trim(),amount});x.total+=amount;if(x.notifiedAt||x.payments.length)x.tuitionLocked=true;x.notifiedAt=null;},'Đã lưu điều chỉnh.',()=>invoicePanel(i.studentId));}
- if(form.id==='recovery-regen-form'){
+ if(form.id==='security-questions-form'){
+  const securityAnswers=[val('sq1').trim(),val('sq2').trim(),val('sq3').trim()];
+  if(securityAnswers.some(a=>!a))return toast('Vui lòng trả lời đầy đủ cả 3 câu hỏi bí mật.');
   authBusy=true;saving=true;
-  try{const currentProof=await deriveAuthProof(val('currentPassword'),accountUsername);const res=await fetch('/api/auth/recovery/regenerate',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({currentProof})});const data=await res.json();if(!res.ok)throw new Error(data.error||'Chưa tạo được mã khôi phục.');accountInfo={...accountInfo,loaded:true,hasRecoveryKey:true,recoveryUpdatedAt:data.recoveryUpdatedAt||null};authBusy=false;saving=false;render();showRecoveryKeyPanel(data.recoveryKey,accountUsername,'regen');}
+  try{const currentProof=await deriveAuthProof(val('currentPassword'),accountEmail);const res=await fetch('/api/auth/recovery/questions',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({currentProof,securityAnswers})});const data=await res.json();if(!res.ok)throw new Error(data.error||'Chưa lưu được câu hỏi bí mật.');accountInfo={...accountInfo,loaded:true,hasSecurityQuestions:true,recoveryUpdatedAt:data.recoveryUpdatedAt||null};authBusy=false;saving=false;closePanel();render();toast('Đã lưu 3 câu hỏi bí mật.');}
   catch(error){authBusy=false;saving=false;toast(error.message);}
   return;
  }
  if(form.id==='email-edit-form'){
   authBusy=true;saving=true;
-  try{const currentProof=await deriveAuthProof(val('currentPassword'),accountUsername);const res=await fetch('/api/auth/email',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:val('email').trim(),currentProof})});const data=await res.json();if(!res.ok)throw new Error(data.error||'Chưa cập nhật được email.');accountInfo={...accountInfo,loaded:true,email:data.email||''};authBusy=false;saving=false;closePanel();render();toast(data.email?'Đã cập nhật email tài khoản.':'Đã gỡ email khỏi tài khoản.');}
+  try{const currentProof=await deriveAuthProof(val('currentPassword'),accountEmail);const res=await fetch('/api/auth/email',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:val('email').trim(),currentProof})});const data=await res.json();if(!res.ok)throw new Error(data.error||'Chưa cập nhật được email.');accountEmail=data.email||accountEmail;accountInfo={...accountInfo,loaded:true,email:data.email||''};authBusy=false;saving=false;closePanel();render();toast('Đã cập nhật email đăng nhập.');}
   catch(error){authBusy=false;saving=false;toast(error.message);}
   return;
  }
 });
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeSidebar();closePanel();}if(e.key==='Tab'&&$('.drawer')){const els=[...$('.drawer').querySelectorAll('button:not([disabled]),input:not([disabled]),select,textarea,a[href]')].filter(x=>!x.hidden);if(!els.length)return;const first=els[0],last=els.at(-1);if(e.shiftKey&&[first,$('.drawer')].includes(document.activeElement)){e.preventDefault();last.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeSidebar();closePanel();}const dialog=$('.drawer, .day-sheet');if(e.key==='Tab'&&dialog){const els=[...dialog.querySelectorAll('button:not([disabled]),input:not([disabled]),select,textarea,a[href]')].filter(x=>!x.hidden);if(!els.length)return;const first=els[0],last=els.at(-1);if(e.shiftKey&&[first,dialog].includes(document.activeElement)){e.preventDefault();last.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}}});
 window.addEventListener('hashchange',()=>{const v=location.hash.slice(1);if(['overview','calendar','classes','students','tuition','settings'].includes(v)&&v!==view){view=v;closePanel();render();}});
-async function init(){try{const data=await persistence.load();relational=data.storage==='relational';writeBlockedUntil=data.writeBlockedUntil||0;writeNotice=data.error||'Đã chạm hạn mức ghi miễn phí hôm nay. Lưu thay đổi mở lại lúc 07:00 ngày '+new Intl.DateTimeFormat('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',day:'2-digit',month:'2-digit'}).format(new Date(writeBlockedUntil*1000))+'.';revision=data.revision||0;demoAccount=data.demoAccount===true;accountUsername=data.account?.username||'';workspaceKey=data.workspaceKey||'';if(data.state){state=data.state;}else{state=demoState();demo=true;}persistedState=state;render();checkPendingRecoveryKey();if(view==='settings'){loadPushStatus();loadAccountInfo();}}catch(e){failed=true;$('#app').innerHTML=`<div class="connection-error"><span class="brand-mark">${icon('book')}</span><h1>Chưa mở được sổ lớp</h1><p>${esc(e.message)}</p><p>Hãy kiểm tra kết nối và đăng nhập bằng tài khoản có quyền truy cập.</p><button class="btn primary" data-action="reload">Thử lại</button><a class="btn secondary" href="/signin-with-chatgpt?return_to=%2F" target="_top">Đăng nhập</a></div>`;}}
+async function init(){try{const data=await persistence.load();relational=data.storage==='relational';writeBlockedUntil=data.writeBlockedUntil||0;writeNotice=data.error||'Đã chạm hạn mức ghi miễn phí hôm nay. Lưu thay đổi mở lại lúc 07:00 ngày '+new Intl.DateTimeFormat('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',day:'2-digit',month:'2-digit'}).format(new Date(writeBlockedUntil*1000))+'.';revision=data.revision||0;demoAccount=data.demoAccount===true;accountEmail=data.account?.email||data.account?.username||'';workspaceKey=data.workspaceKey||'';if(data.state){state=data.state;}else{state=demoState();demo=true;}persistedState=state;render();if(view==='settings'){loadPushStatus();loadAccountInfo();}}catch(e){failed=true;$('#app').innerHTML=`<div class="connection-error"><span class="brand-mark">${icon('book')}</span><h1>Chưa mở được sổ lớp</h1><p>${esc(e.message)}</p><p>Hãy kiểm tra kết nối và đăng nhập bằng tài khoản có quyền truy cập.</p><button class="btn primary" data-action="reload">Thử lại</button><a class="btn secondary" href="/signin-with-chatgpt?return_to=%2F" target="_top">Đăng nhập</a></div>`;}}
 if(typeof window!=='undefined'&&typeof window.addEventListener==='function'){window.addEventListener('popstate',()=>{if(closingFromPop){closingFromPop=false;return;}if(panelOpen)closePanel(true);});window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredInstallPrompt=e;if(state)render();});window.addEventListener('appinstalled',()=>{deferredInstallPrompt=null;if(state)render();toast('Đã cài ứng dụng Hofuda lên thiết bị.');});}
 if(typeof navigator!=='undefined'&&'serviceWorker'in navigator&&(location?.protocol==='https:'||location?.hostname==='localhost'||location?.hostname==='127.0.0.1')){navigator.serviceWorker.register('/sw.js').catch(()=>{});}
 init();

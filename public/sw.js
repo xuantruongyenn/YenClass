@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hofuda-static-v1';
+const CACHE_NAME = 'hofuda-static-v2';
 const PUBLIC_ASSETS = [
   '/manifest.webmanifest',
   '/favicon.svg',

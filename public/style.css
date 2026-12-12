@@ -426,8 +426,14 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--teal); width: 
 .picker-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; margin: 22px 0 13px; }
 .picker-heading h3, .picker-heading > strong { margin: 0; color: #3c6375; font-size: var(--font-section); font-weight: 600; }
 .picker-heading p, .picker-heading > small { margin: 0; color: #627e8c; font-size: var(--font-meta); line-height: 1.8; }
-.student-picker { max-height: 420px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid #d5e3e8; border-radius: 9px; background: #fff; margin-bottom: 20px; }
+.student-picker-wrap { margin-bottom: 20px; }
+.student-picker-tools { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 12px; margin-bottom: 10px; }
+.student-picker-search { flex: 1 1 220px; min-width: 0; }
+.student-picker-count { font-size: var(--font-meta); font-weight: 600; color: #476c79; background: #edf5f6; padding: 6px 11px; border-radius: 999px; white-space: nowrap; }
+.student-picker { max-height: 420px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid #d5e3e8; border-radius: 9px; background: #fff; }
 .student-option { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 17px 16px; border-bottom: 1px solid #e3ecef; }
+.student-option[hidden], .student-picker-empty[hidden] { display: none !important; }
+.student-picker-empty { padding: 24px 16px; text-align: center; color: #647f8c; font-size: var(--font-label); }
 .student-option:last-child { border-bottom: 0; }
 .student-option:has(.check-label input[type='checkbox']:checked) { background: #edf7f3; }
 .student-option .check-label { margin: 0; min-width: 0; flex: 1; align-items: center; }

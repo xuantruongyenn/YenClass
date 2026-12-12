@@ -467,3 +467,45 @@ test('single-student session marked absent blocks saving completed and offers re
  await env.change('',true,{sessionComplete:multi.id},true);
  assert.equal(env.app.getState().sessions.find(s=>s.id===multi.id).status,'completed');
 });
+
+test('student picker exposes accent-insensitive live search across tutoring, weekly plan, supplementary add and charges', async()=>{
+ const initial=tutoringFixture();
+ const extraSession=model.createSupplementarySession(initial,{classId:'class_a',title:'Ôn tập',date:'2026-11-22',start:'14:00',end:'15:00',participants:[{studentId:'pupil_a',rate:80000}]});
+ const env=await boot(initial);
+ // 1. One-off tutoring tab
+ await env.click({action:'tutoring-new'});
+ assert.match(panelHTML(env),/data-picker-search/);
+ assert.match(panelHTML(env),/data-search-text="chau binh lop b"/);
+ // 2. Weekly plan form
+ await env.click({action:'weekly-new'});
+ assert.match(panelHTML(env),/data-picker-search/);
+ // 3. Add student to existing supplementary session
+ await env.click({action:'supplementary-add',id:extraSession.id});
+ assert.match(panelHTML(env),/data-picker-search/);
+ // 4. Monthly charge form
+ await env.click({action:'charge-new'});
+ assert.match(panelHTML(env),/data-picker-search/);
+
+ // Live DOM filtering handles unaccented Vietnamese and toggles empty state
+ const rows=[
+  {dataset:{searchText:'chau an lop a'},hidden:false},
+  {dataset:{searchText:'chau binh lop b'},hidden:false},
+  {dataset:{searchText:'chau chi lop a'},hidden:false},
+ ];
+ const emptyEl={hidden:true};
+ const wrap={querySelectorAll:sel=>sel==='.student-option'?rows:[],querySelector:sel=>sel==='.student-picker-empty'?emptyEl:null};
+ const searchTarget={dataset:{pickerSearch:''},value:'binh',closest:()=>wrap};
+ env.listeners.get('input')({target:searchTarget});
+ assert.deepEqual(rows.map(r=>r.hidden),[true,false,true]);
+ assert.equal(emptyEl.hidden,true);
+
+ searchTarget.value='khong ton tai';
+ env.listeners.get('input')({target:searchTarget});
+ assert.deepEqual(rows.map(r=>r.hidden),[true,true,true]);
+ assert.equal(emptyEl.hidden,false);
+
+ searchTarget.value='';
+ env.listeners.get('input')({target:searchTarget});
+ assert.deepEqual(rows.map(r=>r.hidden),[false,false,false]);
+ assert.equal(emptyEl.hidden,true);
+});

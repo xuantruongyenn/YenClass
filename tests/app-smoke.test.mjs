@@ -190,27 +190,53 @@ test('named monthly charge updates a paid invoice and creates a charge-only invo
 });
 
 
-test('weekly plan form saves Sunday recurrence, repeats next month and never duplicates moved lessons',async()=>{
- const env=await boot(tutoringFixture());await env.click({action:'tutoring-open'});assert.match(panelHTML(env),/hàng tuần/);
- await env.click({action:'tutoring-new'});await env.change('tutoring-cadence','weekly');assert.match(panelHTML(env),/Chủ nhật/);
+test('weekly plan form saves Sunday recurrence, repeats next month and stops directly from Classes',async()=>{
+ const env=await boot(tutoringFixture());
+ env.app.go('classes');assert.match(appHTML(env),/data-action="weekly-new"/);
+ await env.click({action:'weekly-new'});assert.match(panelHTML(env),/Thêm lớp phụ đạo cố định/);assert.match(panelHTML(env),/Chủ nhật/);assert.match(panelHTML(env),/name="days"/);assert.match(panelHTML(env),/name="startDate"/);
  await env.submit('tutoring-form',{cadence:'weekly',mode:'private',classId:'class_a',title:'Phụ đạo A Chủ nhật',days:['7'],start:'14:00',end:'15:00',startDate:'2026-11-18',endDate:'',studentIds:['pupil_a'],rate_pupil_a:'90000'});
  let state=env.app.getState();assert.equal(state.supplementaryPlans.length,1);const planId=state.supplementaryPlans[0].id;
  assert.equal(state.sessions.filter(x=>x.planId===planId).length,2);assert.equal(state.students.find(x=>x.id==='pupil_a').classId,'class_a');
- await env.click({action:'generate-month'});assert.equal(env.app.getState().sessions.filter(x=>x.planId===planId).length,2);
- env.app.setMonth('2026-12');await env.click({action:'generate-month'});state=env.app.getState();assert.equal(state.sessions.filter(x=>x.planId===planId&&x.date.startsWith('2026-12')).length,4);
+ // Current month already complete: generate-month does not send redundant PUT
+ const putsBefore=env.requests.filter(r=>r.options.method==='PUT').length;
+ await env.click({action:'generate-month'});assert.equal(env.requests.filter(r=>r.options.method==='PUT').length,putsBefore);assert.equal(env.app.getState().sessions.filter(x=>x.planId===planId).length,2);
+ // Next month shows contextual generate bar and creates missing recurring sessions
+ env.app.setMonth('2026-12');env.app.render();
+ assert.match(appHTML(env),/schedule-generate-bar/);assert.match(appHTML(env),/data-action="generate-month"/);
+ await env.click({action:'generate-month'});state=env.app.getState();assert.equal(state.sessions.filter(x=>x.planId===planId&&x.date.startsWith('2026-12')).length,4);
+ assert.doesNotMatch(appHTML(env),/schedule-generate-bar/);
  env.app.go('students');assert.match(appHTML(env),/Phụ đạo: Chủ nhật 14:00/);
+ // Classes tab exposes Ngừng lịch directly on the supplementary plan card
+ env.app.go('classes');assert.match(appHTML(env),new RegExp('data-action="weekly-stop"[^>]+data-id="'+planId+'"'));assert.doesNotMatch(appHTML(env),/data-action="tutoring-open"/);
  await env.click({action:'weekly-stop',id:planId});assert.match(panelHTML(env),/Ngừng từ ngày/);
  await env.submit('weekly-stop-form',{stopDate:'2026-12-01'},{id:planId});state=env.app.getState();assert.ok(state.sessions.filter(x=>x.planId===planId&&x.date.startsWith('2026-12')).every(x=>x.status==='cancelled'));
+ assert.equal(panelHTML(env),'','stopping a weekly plan closes back to Classes view');
  model.validateState(state);
 });
 
 
-test('unified tutoring form exposes both named types and all-class pupils for one-off lessons',async()=>{
- const env=await boot(tutoringFixture());env.app.go('calendar');assert.match(appHTML(env),/data-action="tutoring-open"/);assert.doesNotMatch(appHTML(env),/data-action="weekly-plans"|data-action="supplementary-new"/);
- await env.click({action:'tutoring-new'});assert.match(panelHTML(env),/id="tutoring-form"/);assert.match(panelHTML(env),/name="cadence"/);assert.match(panelHTML(env),/Phụ đạo lẻ/);assert.match(panelHTML(env),/cố định hàng tuần/);assert.match(panelHTML(env),/name="title"/);assert.match(panelHTML(env),/name="date"/);
+test('calendar header keeps a single Add Session CTA with unified class/tutoring tabs and contextual monthly generation bar',async()=>{
+ const env=await boot(tutoringFixture());env.app.go('calendar');
+ assert.match(appHTML(env),/data-action="session-new"/);
+ assert.doesNotMatch(appHTML(env),/data-action="tutoring-open"|data-action="weekly-plans"|data-action="supplementary-new"|schedule-generate-bar|data-action="generate-month"/);
+ // Switching to next month surfaces contextual generate bar without writing
+ env.app.setMonth('2026-12');env.app.render();
+ assert.match(appHTML(env),/schedule-generate-bar/);assert.match(appHTML(env),/data-action="generate-month"/);
+ env.app.setMonth('2026-11');env.app.render();
+ // Unified Add Session drawer switches between class and one-off tutoring while preserving prefilled date
+ await env.click({action:'session-new',date:'2026-11-22'});
+ assert.match(panelHTML(env),/id="session-new-form"/);assert.match(panelHTML(env),/name="date" value="2026-11-22"/);
+ assert.match(panelHTML(env),/data-action="session-new-tab" data-value="tutoring"/);
+ const classFormEl=node();classFormEl.id='session-new-form';classFormEl.fields={classId:'class_a',date:'2026-11-22',start:'15:00',end:'16:30',topic:'Ôn kiểm tra'};
+ env.elements.set('#session-new-form',classFormEl);
+ await env.click({action:'session-new-tab',value:'tutoring'});
+ assert.match(panelHTML(env),/id="tutoring-form"/);assert.match(panelHTML(env),/name="cadence" value="once"/);assert.match(panelHTML(env),/name="date" value="2026-11-22"/);assert.match(panelHTML(env),/data-action="weekly-new"/);
  for(const id of ['pupil_a','pupil_b','pupil_c'])assert.match(panelHTML(env),new RegExp('value="'+id+'"'));
- await env.change('tutoring-cadence','weekly');assert.match(panelHTML(env),/name="days"/);assert.match(panelHTML(env),/name="startDate"/);assert.doesNotMatch(panelHTML(env),/name="date"/);
- await env.change('tutoring-cadence','once');assert.match(panelHTML(env),/name="date"/);
+ // Calendar supplementary filter isolates supplementary sessions
+ const extra=model.createSupplementarySession(env.app.getState(),{classId:'class_a',title:'Kèm riêng An',date:'2026-11-22',start:'14:00',end:'15:00',participants:[{studentId:'pupil_a',rate:80000}]});
+ await env.change('class-filter','supplementary');
+ assert.match(appHTML(env),new RegExp('data-id="'+extra.id+'"'));
+ assert.doesNotMatch(appHTML(env),new RegExp('data-id="'+env.app.getState().sessions.find(x=>x.classId==='class_a'&&!model.sessionIsSupplementary(x)).id+'"'));
 });
 test('new class defaults to today and saving an 18th start never generates earlier lessons',async()=>{
  const env=await boot(model.emptyState());await env.click({action:'class-new'});assert.match(panelHTML(env),/name="startDate" value="2026-11-18"/);
@@ -226,10 +252,10 @@ test('clicking pupil in students or tuition opens actual monthly sessions withou
  await env.click({action:'student-month-next',id:'pupil_a'});assert.match(panelHTML(env),/Tháng 12, 2026/);assert.doesNotMatch(panelHTML(env),/Phân số đã học/);
 });
 
-test('switching unified types preserves the entered name and selected pupil rates',async()=>{
- const env=await boot(tutoringFixture());await env.click({action:'tutoring-new'});
- const form=node();env.elements.set('#tutoring-form',form);form.fields={cadence:'once',mode:'private',title:'Phụ đạo An cuối tuần',classId:'class_a',date:'2026-11-22',start:'14:00',end:'15:00',studentIds:['pupil_a'],rate_pupil_a:'85000'};
- await env.change('tutoring-cadence','weekly');assert.match(panelHTML(env),/value="Phụ đạo An cuối tuần"/);assert.match(panelHTML(env),/value="85000"/);assert.match(panelHTML(env),/value="pupil_a" checked/);
+test('switching tutoring modes preserves the entered name and selected pupil rates',async()=>{
+ const env=await boot(tutoringFixture());await env.click({action:'weekly-new'});
+ const form=node();env.elements.set('#tutoring-form',form);form.fields={cadence:'weekly',mode:'private',title:'Phụ đạo An cuối tuần',classId:'class_b',days:['5'],startDate:'2026-11-18',studentIds:['pupil_a'],rate_pupil_a:'85000'};
+ await env.change('tutoring-mode','join');assert.match(panelHTML(env),/value="Phụ đạo An cuối tuần"/);assert.match(panelHTML(env),/value="85000"/);assert.match(panelHTML(env),/value="pupil_a" checked/);
 });
 
 test('class form saves distinct weekday times and weekly supplementary classes appear in class and pupil filters',async()=>{
@@ -372,4 +398,72 @@ test('mobile calendar day tap opens bottom sheet with prev/next navigation and p
 
  await mobile.click({action:'close'});
  assert.equal(panelHTML(mobile),'');
+});
+
+test('single-student session marked absent blocks saving completed and offers reschedule or cancel popup', async()=>{
+ const initial=tutoringFixture();
+ // class_b has only 1 student (pupil_b); class_a has 2 students (pupil_a, pupil_c)
+ const solo=initial.sessions.find(s=>s.classId==='class_b'&&s.date==='2026-11-20');
+ const multi=initial.sessions.find(s=>s.classId==='class_a'&&s.date==='2026-11-17');
+ model.setAttendance(initial,solo.id,'pupil_b','present');
+ solo.status='completed';
+ const env=await boot(initial);
+
+ // Marking the sole student absent reverts completed -> scheduled and shows modal popup
+ env.app.openSession(solo.id);
+ await env.click({action:'attendance',session:solo.id,student:'pupil_b',value:'absent'});
+ assert.equal(env.app.getState().sessions.find(s=>s.id===solo.id).status,'scheduled');
+ assert.match(panelHTML(env),/class="modal"/);
+ assert.match(panelHTML(env),/data-action="session-absent-reschedule"/);
+ assert.match(panelHTML(env),/data-action="session-absent-cancel"/);
+
+ // Dismissing keeps the drawer open without modal
+ await env.click({action:'session-absent-dismiss',id:solo.id});
+ assert.doesNotMatch(panelHTML(env),/class="modal"/);
+ assert.match(panelHTML(env),/single-absent-hint/);
+
+ // Attempting to tick completed checkbox blocks save and re-opens popup without PUT
+ const putsBefore=env.requests.filter(r=>r.options.method==='PUT').length;
+ await env.change('',true,{sessionComplete:solo.id},true);
+ assert.equal(env.app.getState().sessions.find(s=>s.id===solo.id).status,'scheduled');
+ assert.equal(env.requests.filter(r=>r.options.method==='PUT').length,putsBefore);
+ assert.match(panelHTML(env),/class="modal"/);
+
+ // Submitting notes form with completed checked is also blocked and shows popup
+ await env.click({action:'session-absent-dismiss',id:solo.id});
+ await env.submit('session-notes-form',{topic:'Nghỉ ốm',homework:'',completed:'on'},{id:solo.id});
+ assert.equal(env.app.getState().sessions.find(s=>s.id===solo.id).status,'scheduled');
+ assert.equal(env.requests.filter(r=>r.options.method==='PUT').length,putsBefore);
+ assert.match(panelHTML(env),/class="modal"/);
+
+ // Submitting notes form WITHOUT completed still saves the note
+ await env.click({action:'session-absent-dismiss',id:solo.id});
+ await env.submit('session-notes-form',{topic:'Nghỉ ốm',homework:''},{id:solo.id});
+ assert.equal(env.app.getState().sessions.find(s=>s.id===solo.id).topic,'Nghỉ ốm');
+ assert.equal(env.app.getState().sessions.find(s=>s.id===solo.id).status,'scheduled');
+
+ // Rescheduling from the popup moves date and resets absence to pending
+ await env.change('',true,{sessionComplete:solo.id},true);
+ await env.click({action:'session-absent-reschedule',id:solo.id});
+ assert.match(panelHTML(env),/id="reschedule-form"/);
+ assert.match(panelHTML(env),/data-reset-absent="1"/);
+ await env.submit('reschedule-form',{date:'2026-11-21',start:'18:00',end:'20:00'},{id:solo.id,resetAbsent:'1'});
+ const moved=env.app.getState().sessions.find(s=>s.id===solo.id);
+ assert.equal(moved.date,'2026-11-21');
+ assert.equal(moved.attendance.pupil_b.status,'pending');
+
+ // Marking absent again and choosing cancel immediately cancels the session
+ await env.click({action:'attendance',session:solo.id,student:'pupil_b',value:'absent'});
+ assert.match(panelHTML(env),/class="modal"/);
+ await env.click({action:'session-absent-cancel',id:solo.id});
+ assert.equal(env.app.getState().sessions.find(s=>s.id===solo.id).status,'cancelled');
+ assert.doesNotMatch(panelHTML(env),/class="modal"/);
+
+ // Multi-student session with one absent does not trigger the popup and allows completed
+ env.app.openSession(multi.id);
+ await env.click({action:'attendance',session:multi.id,student:'pupil_a',value:'absent'});
+ assert.doesNotMatch(panelHTML(env),/class="modal"/);
+ await env.click({action:'attendance',session:multi.id,student:'pupil_c',value:'present'});
+ await env.change('',true,{sessionComplete:multi.id},true);
+ assert.equal(env.app.getState().sessions.find(s=>s.id===multi.id).status,'completed');
 });

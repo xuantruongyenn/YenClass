@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyState, demoState, todayVN, generateSessions, rosterForSession, setAttendance, addMakeup, removeMakeup, computeInvoice, createInvoice, invoiceBalance, recordPayment, invoiceChanged, reviseInvoice, updateStudentEnrollment, createSupplementarySession, addSupplementaryStudent, removeSupplementaryStudent, sessionIsSupplementary, sessionLabel, addInvoiceCharge, removeInvoiceCharge, invoiceTotals, validateState, createSupplementaryPlan, stopSupplementaryPlan, saveClass, studentMonthSessions, deletionInfo, deleteEntity, restoreEntity } from '../public/model.js';
+import { emptyState, demoState, todayVN, generateSessions, pendingMonthlySchedule, rosterForSession, setAttendance, isSingleStudentAbsent, setSessionCompleted, addMakeup, removeMakeup, computeInvoice, createInvoice, invoiceBalance, recordPayment, invoiceChanged, reviseInvoice, updateStudentEnrollment, createSupplementarySession, addSupplementaryStudent, removeSupplementaryStudent, sessionIsSupplementary, sessionLabel, addInvoiceCharge, removeInvoiceCharge, invoiceTotals, validateState, createSupplementaryPlan, stopSupplementaryPlan, saveClass, studentMonthSessions, deletionInfo, deleteEntity, restoreEntity } from '../public/model.js';
 
 function fixture() {
   const state = emptyState();
@@ -464,9 +464,44 @@ test('archiving recurring joins hides pending future extras and keeps host pupil
  generateSessions(s,'2026-12');assert.ok(!s.sessions.some(x=>x.date.startsWith('2026-12')&&(x.extras||[]).some(e=>e.planId===p.id)));
  restoreEntity(s,'plan',p.id,'2026-11-18');assert.ok(rosterForSession(s,future).some(x=>x.id==='an'));validateState(s);
 });
-test('overlapping pupil and private-plan archives only reopen when both are restored',()=>{
- const s=fixture(),p=createSupplementaryPlan(s,{title:'An riêng',mode:'private',classId:'a',days:[7],start:'14:00',end:'15:00',startDate:'2026-11-18',participants:[{studentId:'an',rate:200000}]});generateSessions(s,'2026-11');const future=s.sessions.find(x=>x.planId===p.id);
- deleteEntity(s,'student','an','2026-11-18');assert.equal(future.status,'cancelled');
- deleteEntity(s,'plan',p.id,'2026-11-18');restoreEntity(s,'student','an','2026-11-18');assert.equal(future.status,'cancelled');
- restoreEntity(s,'plan',p.id,'2026-11-18');assert.equal(future.status,'scheduled');assert.ok(rosterForSession(s,future).some(x=>x.id==='an'));validateState(s);
-});
+ test('overlapping pupil and private-plan archives only reopen when both are restored',()=>{
+  const s=fixture(),p=createSupplementaryPlan(s,{title:'An riêng',mode:'private',classId:'a',days:[7],start:'14:00',end:'15:00',startDate:'2026-11-18',participants:[{studentId:'an',rate:200000}]});generateSessions(s,'2026-11');const future=s.sessions.find(x=>x.planId===p.id);
+  deleteEntity(s,'student','an','2026-11-18');assert.equal(future.status,'cancelled');
+  deleteEntity(s,'plan',p.id,'2026-11-18');restoreEntity(s,'student','an','2026-11-18');assert.equal(future.status,'cancelled');
+  restoreEntity(s,'plan',p.id,'2026-11-18');assert.equal(future.status,'scheduled');assert.ok(rosterForSession(s,future).some(x=>x.id==='an'));validateState(s);
+ });
+ test('single-student absent session blocks completed status and reverts prior completed state',()=>{
+  const s=fixture(),solo=find(s,'a','2026-11-03');
+  setAttendance(s,solo.id,'an','present');
+  setSessionCompleted(s,solo.id,true);
+  assert.equal(solo.status,'completed');
+  assert.equal(isSingleStudentAbsent(s,solo),false);
+  // Marking the sole student absent reverts completed -> scheduled and blocks re-completing
+  setAttendance(s,solo.id,'an','absent');
+  assert.equal(solo.status,'scheduled');
+  assert.equal(isSingleStudentAbsent(s,solo),true);
+  assert.throws(()=>setSessionCompleted(s,solo.id,true),/1 học sinh/);
+  assert.equal(solo.status,'scheduled');
+  // Adding a second student lifts the 1-student restriction
+  s.students.push({id:'chi',name:'Chi',classId:'a',joinedAt:'2026-11-01',active:true});
+  setAttendance(s,solo.id,'chi','present');
+  assert.equal(isSingleStudentAbsent(s,solo),false);
+  setSessionCompleted(s,solo.id,true);
+  assert.equal(solo.status,'completed');
+  validateState(s);
+ });
+ test('pendingMonthlySchedule counts missing regular, private plan, and join plan slots without mutating state',()=>{
+  const s=fixture();
+  const snapshot=JSON.stringify(s);
+  assert.deepEqual(pendingMonthlySchedule(s,'2026-11'),{sessions:0,joins:0,total:0});
+  assert.deepEqual(pendingMonthlySchedule(s,'2026-12'),{sessions:18,joins:0,total:18});
+  assert.equal(JSON.stringify(s),snapshot);
+  createSupplementaryPlan(s,weeklyOptions({startDate:'2026-11-18'}));
+  createSupplementaryPlan(s,weeklyOptions({mode:'join',classId:'b',days:[5],startDate:'2026-11-18',title:'An ghép B'}));
+  assert.deepEqual(pendingMonthlySchedule(s,'2026-11'),{sessions:2,joins:2,total:4});
+  assert.deepEqual(pendingMonthlySchedule(s,'2026-12'),{sessions:22,joins:4,total:26});
+  assert.equal(generateSessions(s,'2026-11').length,2);
+  assert.deepEqual(pendingMonthlySchedule(s,'2026-11'),{sessions:0,joins:0,total:0});
+  assert.equal(generateSessions(s,'2026-12').length,22);
+  assert.deepEqual(pendingMonthlySchedule(s,'2026-12'),{sessions:0,joins:0,total:0});
+ });

@@ -120,6 +120,63 @@ export function generateSessions(state, month) {
   state.sessions.sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
   return added;
 }
+/** Pure check for how many recurring sessions or fixed join slots are still missing for a month. */
+export function pendingMonthlySchedule(state, month) {
+  if (!MONTH.test(month) || !isDate(month + '-01')) return { sessions: 0, joins: 0, total: 0 };
+  const first = new Date(month + '-01T12:00:00Z');
+  const days = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+  let sessions = 0, joins = 0;
+  const newRegularKeys = new Set();
+  for (const cls of state.classes) {
+    if (cls.active === false) continue;
+    for (let day = 1; day <= days; day++) {
+      const date = `${month}-${String(day).padStart(2, '0')}`;
+      const weekday = new Date(date + 'T12:00:00Z').getUTCDay() || 7;
+      if (!(cls.days || []).includes(weekday) || (cls.startDate && date < cls.startDate) || (cls.endDate && date > cls.endDate)) continue;
+      if (state.sessions.some(s => !sessionIsSupplementary(s) && s.classId === cls.id && s.originalDate === date)) continue;
+      sessions++;
+      newRegularKeys.add(cls.id + '|' + date);
+    }
+  }
+  const plannedJoinKeys = new Set();
+  for (const plan of state.supplementaryPlans || []) {
+    if (plan.active === false) continue;
+    for (let day = 1; day <= days; day++) {
+      const date = `${month}-${String(day).padStart(2, '0')}`;
+      const weekday = new Date(date + 'T12:00:00Z').getUTCDay() || 7;
+      if (date < plan.startDate || (plan.endDate && date > plan.endDate) || !plan.days.includes(weekday)) continue;
+      const participants = plan.participants.filter(p => {
+        const s = getStudent(state, p.studentId);
+        return s && (!s.joinedAt || s.joinedAt <= date) && (!s.endedAt || s.endedAt >= date) && (s.active !== false || Boolean(s.endedAt));
+      });
+      if (!participants.length) continue;
+      if (plan.mode === 'private') {
+        const slot = classSlot(plan, weekday);
+        if (state.sessions.some(s => s.planId === plan.id && (s.originalDate === date || (s.status !== 'cancelled' && s.date === date && s.start < slot.end && s.end > slot.start)))) continue;
+        sessions++;
+      } else {
+        const existingTargets = state.sessions.filter(s => !sessionIsSupplementary(s) && s.classId === plan.classId && s.originalDate === date && s.status !== 'cancelled');
+        for (const target of existingTargets) {
+          for (const p of participants) {
+            const key = target.id + '|' + p.studentId;
+            if (plannedJoinKeys.has(key) || (target.skippedPlanParticipants || []).some(x => x.planId === plan.id && x.studentId === p.studentId) || rosterForSession(state, target).some(s => s.id === p.studentId)) continue;
+            plannedJoinKeys.add(key);
+            joins++;
+          }
+        }
+        if (newRegularKeys.has(plan.classId + '|' + date)) {
+          for (const p of participants) {
+            const key = 'new:' + plan.classId + '|' + date + '|' + p.studentId;
+            if (plannedJoinKeys.has(key)) continue;
+            plannedJoinKeys.add(key);
+            joins++;
+          }
+        }
+      }
+    }
+  }
+  return { sessions, joins, total: sessions + joins };
+}
 export function setAttendance(state, sessionId, studentId, status) {
   const session = getSession(state, sessionId);
   if (!session || !getStudent(state, studentId)) fail('Không tìm thấy buổi học hoặc học sinh.');
@@ -140,7 +197,26 @@ export function setAttendance(state, sessionId, studentId, status) {
     attendance.rate = extra ? extra.rate : effectiveRate(state, studentId, makeup?.sourceSessionId);
   }
   attendance.status = status;
+  if (status === 'absent' && session.status === 'completed' && isSingleStudentAbsent(state, session)) {
+    session.status = 'scheduled';
+  }
   return attendance;
+}
+export function isSingleStudentAbsent(state, sessionOrId) {
+  const session = getSession(state, sessionOrId);
+  if (!session) return false;
+  const roster = rosterForSession(state, session);
+  return roster.length === 1 && session.attendance?.[roster[0].id]?.status === 'absent';
+}
+export function setSessionCompleted(state, sessionId, completed) {
+  const session = getSession(state, sessionId);
+  if (!session) fail('Không tìm thấy buổi học.');
+  if (session.status === 'cancelled') return session;
+  if (completed && isSingleStudentAbsent(state, session)) {
+    fail('Buổi học chỉ có 1 học sinh và học sinh đã nghỉ, không thể lưu trạng thái Đã dạy.');
+  }
+  session.status = completed ? 'completed' : 'scheduled';
+  return session;
 }
 export function addMakeup(state, sourceSessionId, studentId, targetSessionId) {
   const source = getSession(state, sourceSessionId);

@@ -132,6 +132,13 @@ body.saving .sync-dot { background: #c49349; animation: pulse .9s ease-in-out in
 .toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; margin-bottom: 20px; }
 .toolbar .actions { gap: 10px; }
 .card > .toolbar { margin: 0; padding: 20px 24px; border-bottom: 1px solid var(--line); }
+.schedule-generate-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 16px; padding: 14px 24px; background: #eef7f6; border-bottom: 1px solid #d5e8e6; color: #2b545e; font-size: var(--font-label); line-height: 1.55; }
+.schedule-generate-bar > span { flex: 1 1 240px; }
+.session-type-tabs { width: 100%; margin-bottom: 20px; }
+.session-type-tabs .tab { flex: 1 1 0; text-align: center; }
+.form-switch-hint { margin: 18px 0 0; padding-top: 14px; border-top: 1px solid var(--line); font-size: var(--font-meta); color: #617d8b; line-height: 1.6; }
+.link-btn { border: 0; background: transparent; padding: 0; color: var(--teal); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.link-btn:hover { color: #06616c; }
 .search { display: flex; align-items: center; gap: 10px; min-width: 220px; padding: 0 12px; min-height: 46px; border: 1px solid #d7e2e7; border-radius: 7px; background: #fff; color: #6d8793; }
 .search svg { width: 19px; height: 19px; }
 .search input { background: transparent; border: 0; outline: 0; padding: 10px 0; min-width: 0; width: 100%; font-size: var(--font-body); color: var(--text); }
@@ -367,8 +374,20 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--teal); width: 
 .drawer-body > .notice { margin: 21px 0; }
 .drawer-body > .section-head { margin-top: 25px; }
 .drawer-footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; padding: 18px 28px; background: #fcfdfd; border-top: 1px solid var(--line); }
-.modal-backdrop { align-items: center; justify-content: center; padding: 24px; }
-.modal { width: 540px; max-width: 100%; max-height: 90vh; max-height: 90dvh; display: flex; flex-direction: column; background: #fff; border-radius: 12px; box-shadow: 0 20px 100px #10263b22; overflow: hidden; animation: fade-in .15s ease-out; }
+.modal-backdrop { align-items: center; justify-content: center; padding: 24px; z-index: 120; }
+.modal-scrim { position: absolute; inset: 0; }
+.modal { position: relative; z-index: 1; width: 460px; max-width: 100%; max-height: 90vh; max-height: 90dvh; display: flex; flex-direction: column; background: #fff; border-radius: 16px; box-shadow: 0 20px 80px #10263b30; overflow: hidden; animation: fade-in .15s ease-out; }
+.modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 20px 22px 14px; border-bottom: 1px solid var(--line); }
+.modal-head > div { min-width: 0; flex: 1; }
+.modal-head h3 { font-size: 1.0625rem; font-weight: 650; color: #2b4b58; margin: 0 0 4px; line-height: 1.4; }
+.modal-head p { font-size: var(--font-meta); color: #617d8b; margin: 0; line-height: 1.5; }
+.modal-body { padding: 18px 22px; overflow-y: auto; font-size: var(--font-body); color: #3d5d6b; line-height: 1.7; }
+.modal-body p { margin: 0 0 10px; }
+.modal-body p:last-child { margin-bottom: 0; }
+.modal-actions { display: flex; flex-wrap: wrap; gap: 10px; padding: 14px 22px 20px; border-top: 1px solid var(--line); background: #fcfdfd; }
+.modal-actions .btn { flex: 1 1 160px; justify-content: center; }
+.modal-actions .btn.ghost { flex: 1 1 100%; }
+.single-absent-hint { margin: -6px 0 14px; color: #9c523b; }
 .detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 20px; padding: 20px; border: 1px solid #dfeaec; background: #f6faf9; border-radius: 8px; margin-bottom: 24px; }
 .detail-grid > div { min-width: 0; }
 .detail-grid .actions { justify-content: flex-end; }
@@ -626,6 +645,10 @@ td.charge-line-controls .actions { gap: 8px; }
   .payment-summary { padding: 21px; }
   .payment-line > .btn { width: 100%; }
   .modal-backdrop { padding: 16px; }
+  .modal-head { padding: 16px 16px 12px; }
+  .modal-body { padding: 14px 16px; }
+  .modal-actions { padding: 12px 16px 16px; }
+  .modal-actions .btn { flex: 1 1 100%; }
 }
 @media (max-width: 380px) {
   .main { padding-left: 14px; padding-right: 14px; }
@@ -739,6 +762,8 @@ td.charge-line-controls .actions { gap: 8px; }
   .card-body, .padded { padding: 14px; line-height: 1.55; }
   .card-footer, .table-footer { padding: 10px 14px; font-size: .75rem; }
   .card > .toolbar { padding: 12px; gap: 10px; }
+  .schedule-generate-bar { padding: 12px; gap: 10px; }
+  .schedule-generate-bar > .btn { width: 100%; justify-content: center; }
   .toolbar { gap: 10px; margin-bottom: 12px; }
   .toolbar .actions { gap: 8px; }
   .select, .search { min-height: 42px; }
